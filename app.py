@@ -15,6 +15,7 @@
 # ====================================================================================
 # SEÇÃO 1: IMPORTS E CONFIGURAÇÕES GLOBAIS / VISUAIS
 # ====================================================================================
+import hashlib
 import io
 import os
 
@@ -82,6 +83,11 @@ def obter_caminho_brasao():
     if os.path.exists("1000352084.jpg"):
         return "1000352084.jpg"
     return None
+
+
+def _hash_bytes(conteudo_bytes):
+    """Gera assinatura curta dos bytes para identificar mudança de arquivo."""
+    return hashlib.md5(conteudo_bytes).hexdigest()
 
 
 # ====================================================================================
@@ -2182,7 +2188,6 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
         right=Side(style="thin", color=border_gray),
     )
 
-    # ABA 1: Cópia do arquivo CSV
     ws_base = wb.active
     ws_base.title = nome_aba_base
 
@@ -2240,7 +2245,6 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
     for i, w in enumerate(larguras_base[: ws_base.max_column], start=1):
         ws_base.column_dimensions[get_column_letter(i)].width = w
 
-    # ABA 2: JUSTIFICAR
     ws_just = wb.create_sheet(title="JUSTIFICAR")
 
     headers_just = [
@@ -2406,7 +2410,6 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
     ws_just.freeze_panes = "A2"
     ws_just.auto_filter.ref = f"A1:J{total_row-1}"
 
-    # ABA 3: RESUMO
     ws_res = wb.create_sheet(title="RESUMO")
 
     loja_titulo = (
@@ -2737,6 +2740,28 @@ def _renderizar_modo_etiquetas(caminho_logo_tela):
         )
 
 
+def _obter_arquivos_conferencia_cacheados(
+    df_loc_temp, df_est_temp, numero_loja_ui, assinatura_contexto
+):
+    """Guarda e reutiliza os bytes gerados sem alterar a configuração dos arquivos."""
+    cache_store = st.session_state.setdefault("cache_conferencia_bytes", {})
+    if cache_store.get("assinatura") != assinatura_contexto:
+        excel_bytes = {}
+        pdf_bytes = {}
+        for filtro in ["TODOS", "ZERADOS", "FALTAS", "SOBRAS", "SEM_SALDO"]:
+            excel_bytes[filtro] = gerar_planilha_filtrada_kmb(
+                df_loc_temp, df_est_temp, numero_loja_ui, filtro
+            ).getvalue()
+        for filtro in ["ZERADOS", "FALTAS", "SOBRAS", "SEM_SALDO"]:
+            pdf_bytes[filtro] = gerar_pdf_conferencia_kmb(
+                df_loc_temp, df_est_temp, numero_loja_ui, filtro
+            ).getvalue()
+        cache_store["assinatura"] = assinatura_contexto
+        cache_store["excel"] = excel_bytes
+        cache_store["pdf"] = pdf_bytes
+    return cache_store["excel"], cache_store["pdf"]
+
+
 def _renderizar_modo_conferencia():
     st.markdown("### 📋 MODO PLANILHA DE CONFERÊNCIA // GERAÇÃO AUTOMATIZADA")
     st.markdown(
@@ -2784,18 +2809,27 @@ def _renderizar_modo_conferencia():
     if not (arq_loc and arq_est):
         return
 
-    df_loc_temp, _ = processar_arquivo_upload(arq_loc.getvalue(), arq_loc.name)
-    df_est_temp, _ = processar_arquivo_upload(arq_est.getvalue(), arq_est.name)
+    bytes_loc = arq_loc.getvalue()
+    bytes_est = arq_est.getvalue()
+    df_loc_temp, _ = processar_arquivo_upload(bytes_loc, arq_loc.name)
+    df_est_temp, _ = processar_arquivo_upload(bytes_est, arq_est.name)
     if df_loc_temp is None or df_est_temp is None:
         st.error("❌ Erro ao processar os arquivos.")
         return
 
+    assinatura_contexto = (
+        f"{numero_loja_ui}|"
+        f"{arq_loc.name}:{_hash_bytes(bytes_loc)}|"
+        f"{arq_est.name}:{_hash_bytes(bytes_est)}"
+    )
+    excel_cache, pdf_cache = _obter_arquivos_conferencia_cacheados(
+        df_loc_temp, df_est_temp, numero_loja_ui, assinatura_contexto
+    )
+
     st.success("✅ Arquivos carregados e validados com sucesso!")
     st.markdown("---")
     st.markdown("### 👁️ Pré-visualização na Tela")
-    buf_preview = gerar_planilha_filtrada_kmb(
-        df_loc_temp, df_est_temp, numero_loja_ui, "TODOS"
-    )
+    buf_preview = io.BytesIO(excel_cache["TODOS"])
     df_preview_exibir = pd.read_excel(
         buf_preview, sheet_name=0, skiprows=3, dtype=str
     ).fillna("")
@@ -2822,7 +2856,7 @@ def _renderizar_modo_conferencia():
     st.dataframe(df_preview_exibir, use_container_width=True, height=420)
     st.download_button(
         label="📥 Baixar Pré-visualização em Excel (.xlsx)",
-        data=buf_preview,
+        data=excel_cache["TODOS"],
         file_name=f"Preview_SaldoLoja_Loja_{numero_loja_ui}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
@@ -2834,9 +2868,7 @@ def _renderizar_modo_conferencia():
     with c_imp1:
         st.download_button(
             "📥 Baixar Excel (Zerados)",
-            data=gerar_planilha_filtrada_kmb(
-                df_loc_temp, df_est_temp, numero_loja_ui, "ZERADOS"
-            ),
+            data=excel_cache["ZERADOS"],
             file_name=f"Excel_Zerados_Loja_{numero_loja_ui}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
@@ -2844,9 +2876,7 @@ def _renderizar_modo_conferencia():
     with c_imp2:
         st.download_button(
             "📥 Baixar Excel (Faltas)",
-            data=gerar_planilha_filtrada_kmb(
-                df_loc_temp, df_est_temp, numero_loja_ui, "FALTAS"
-            ),
+            data=excel_cache["FALTAS"],
             file_name=f"Excel_Faltas_Loja_{numero_loja_ui}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
@@ -2854,9 +2884,7 @@ def _renderizar_modo_conferencia():
     with c_imp3:
         st.download_button(
             "📥 Baixar Excel (Sobras)",
-            data=gerar_planilha_filtrada_kmb(
-                df_loc_temp, df_est_temp, numero_loja_ui, "SOBRAS"
-            ),
+            data=excel_cache["SOBRAS"],
             file_name=f"Excel_Sobras_Loja_{numero_loja_ui}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
@@ -2864,9 +2892,7 @@ def _renderizar_modo_conferencia():
     with c_imp4:
         st.download_button(
             "📥 Baixar Excel (Sem Saldo)",
-            data=gerar_planilha_filtrada_kmb(
-                df_loc_temp, df_est_temp, numero_loja_ui, "SEM_SALDO"
-            ),
+            data=excel_cache["SEM_SALDO"],
             file_name=f"Excel_SemSaldo_Loja_{numero_loja_ui}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
@@ -2882,9 +2908,7 @@ def _renderizar_modo_conferencia():
     with c_pdf1:
         st.download_button(
             "📑 Baixar PDF (Zerados)",
-            data=gerar_pdf_conferencia_kmb(
-                df_loc_temp, df_est_temp, numero_loja_ui, "ZERADOS"
-            ),
+            data=pdf_cache["ZERADOS"],
             file_name=f"{numero_loja_ui}.{data_atual_str}.zerados.pdf",
             mime="application/pdf",
             use_container_width=True,
@@ -2892,9 +2916,7 @@ def _renderizar_modo_conferencia():
     with c_pdf2:
         st.download_button(
             "📑 Baixar PDF (Faltas)",
-            data=gerar_pdf_conferencia_kmb(
-                df_loc_temp, df_est_temp, numero_loja_ui, "FALTAS"
-            ),
+            data=pdf_cache["FALTAS"],
             file_name=f"{numero_loja_ui}.{data_atual_str}.faltas.pdf",
             mime="application/pdf",
             use_container_width=True,
@@ -2902,9 +2924,7 @@ def _renderizar_modo_conferencia():
     with c_pdf3:
         st.download_button(
             "📑 Baixar PDF (Sobras)",
-            data=gerar_pdf_conferencia_kmb(
-                df_loc_temp, df_est_temp, numero_loja_ui, "SOBRAS"
-            ),
+            data=pdf_cache["SOBRAS"],
             file_name=f"{numero_loja_ui}.{data_atual_str}.sobras.pdf",
             mime="application/pdf",
             use_container_width=True,
@@ -2912,9 +2932,7 @@ def _renderizar_modo_conferencia():
     with c_pdf4:
         st.download_button(
             "📑 Baixar PDF (Sem Saldo)",
-            data=gerar_pdf_conferencia_kmb(
-                df_loc_temp, df_est_temp, numero_loja_ui, "SEM_SALDO"
-            ),
+            data=pdf_cache["SEM_SALDO"],
             file_name=f"{numero_loja_ui}.{data_atual_str}.sem_saldo.pdf",
             mime="application/pdf",
             use_container_width=True,
