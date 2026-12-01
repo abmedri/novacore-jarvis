@@ -7,7 +7,7 @@
 #   SEÇÃO 3: Gerador de Etiquetas QR Code KMB (PDF A4 - 14 por Página)
 #   SEÇÃO 4: Conferência de Estoque e Localização (Excel e PDF)
 #   SEÇÃO 5: Relatórios Executivos C-Level (Indicadores PDF, Excel, Word, PDF, PPTX)
-#   SEÇÃO 6: Bloco 4 - Memória, Justificar e Resumo de Inventário
+#   SEÇÃO 6: Memória, Justificar e Resumo de Inventário
 #   SEÇÃO 7: Interface Streamlit (Autenticação, Menus e Modos de Operação)
 # ====================================================================================
 
@@ -114,6 +114,7 @@ def processar_arquivo_upload(conteudo_bytes, nome_arquivo):
     try:
         arquivo_carregado = io.BytesIO(conteudo_bytes)
         if nome.endswith(".csv"):
+            ultimo_erro = None
             for enc in ["utf-8", "latin-1", "cp1252", "iso-8859-1"]:
                 try:
                     arquivo_carregado.seek(0)
@@ -162,17 +163,22 @@ def processar_arquivo_upload(conteudo_bytes, nome_arquivo):
                             except Exception:
                                 pass
                     return df, "Inventário processado com sucesso."
-                except Exception:
+                except Exception as e:
+                    ultimo_erro = str(e)
                     continue
-            return None, "Erro: Não foi possível decodificar o ficheiro CSV."
+            detalhe = f" ({ultimo_erro})" if ultimo_erro else ""
+            return (
+                None,
+                f"Erro ao ler CSV '{nome_arquivo}' (verifique codificação e separadores ';' ou ','){detalhe}.",
+            )
         elif nome.endswith((".xls", ".xlsx")):
             df = pd.read_excel(arquivo_carregado)
             df = limpar_colunas_duplicadas(df)
             return df, "Excel processado com sucesso."
         else:
-            return None, "Formato não suportado."
+            return None, f"Formato não suportado em '{nome_arquivo}' (use CSV, XLS ou XLSX)."
     except Exception as e:
-        return None, "Erro ao processar ficheiro: " + str(e)
+        return None, f"Erro ao processar '{nome_arquivo}': {e}"
 
 
 def identificar_coluna_ideal(colunas_numericas, palavras_alvo):
@@ -2059,11 +2065,12 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
 
 
 # ====================================================================================
-# SEÇÃO 6: BLOCO 4 - MEMÓRIA, JUSTIFICAR E RESUMO DE INVENTÁRIO
+# SEÇÃO 6: MEMÓRIA, JUSTIFICAR E RESUMO DE INVENTÁRIO
 # ====================================================================================
 def _b4_ler_csv_inventario(uploaded_file):
     """Lê o arquivo CSV exportado do sistema tratando codificação, separador e colunas monetárias."""
     raw_bytes = uploaded_file.getvalue()
+    ultimo_erro = None
     for enc in ["latin1", "cp1252", "utf-8-sig", "utf-8"]:
         try:
             df = pd.read_csv(io.BytesIO(raw_bytes), sep=";", encoding=enc)
@@ -2085,11 +2092,14 @@ def _b4_ler_csv_inventario(uploaded_file):
                             .fillna(0.0)
                         )
                 return df
-        except Exception:
+            ultimo_erro = "Coluna obrigatória 'Código do Produto' não encontrada."
+        except Exception as e:
+            ultimo_erro = str(e)
             continue
+    detalhe = f" ({ultimo_erro})" if ultimo_erro else ""
     raise ValueError(
-        "Não foi possível ler o CSV. Verifique se o separador é ';' e se a"
-        " coluna 'Código do Produto' existe."
+        f"Não foi possível ler o CSV '{getattr(uploaded_file, 'name', 'arquivo')}'. "
+        f"Verifique se o separador é ';' e se a coluna 'Código do Produto' existe{detalhe}."
     )
 
 
@@ -2102,6 +2112,7 @@ def _b4_ler_inventario_anterior(uploaded_file):
 
     if nome_arq.endswith(".csv"):
         df_ant = None
+        ultimo_erro = None
         for enc in ["latin1", "cp1252", "utf-8-sig", "utf-8"]:
             for sep in [";", ","]:
                 try:
@@ -2112,14 +2123,19 @@ def _b4_ler_inventario_anterior(uploaded_file):
                     ):
                         df_ant = temp
                         break
-                except Exception:
+                    ultimo_erro = (
+                        "Colunas 'Código do Produto' e 'Ajuste' não encontradas."
+                    )
+                except Exception as e:
+                    ultimo_erro = str(e)
                     continue
             if df_ant is not None:
                 break
         if df_ant is None:
+            detalhe = f" ({ultimo_erro})" if ultimo_erro else ""
             raise ValueError(
                 "O arquivo CSV do inventário anterior precisa ter as colunas"
-                " 'Código do Produto' e 'Ajuste' (separador ';' ou ',')."
+                f" 'Código do Produto' e 'Ajuste' (separador ';' ou ','){detalhe}."
             )
     else:
         xls = pd.ExcelFile(io.BytesIO(raw_bytes))
@@ -2811,10 +2827,13 @@ def _renderizar_modo_conferencia():
 
     bytes_loc = arq_loc.getvalue()
     bytes_est = arq_est.getvalue()
-    df_loc_temp, _ = processar_arquivo_upload(bytes_loc, arq_loc.name)
-    df_est_temp, _ = processar_arquivo_upload(bytes_est, arq_est.name)
+    df_loc_temp, msg_loc = processar_arquivo_upload(bytes_loc, arq_loc.name)
+    df_est_temp, msg_est = processar_arquivo_upload(bytes_est, arq_est.name)
     if df_loc_temp is None or df_est_temp is None:
-        st.error("❌ Erro ao processar os arquivos.")
+        if df_loc_temp is None:
+            st.error(f"❌ Arquivo de Localização: {msg_loc}")
+        if df_est_temp is None:
+            st.error(f"❌ Arquivo de Saldo de Estoque: {msg_est}")
         return
 
     assinatura_contexto = (
@@ -3630,10 +3649,12 @@ def main():
         lista_dfs = []
         nomes_arquivos = []
         for arq in arquivos_submetidos:
-            df_temp, _ = processar_arquivo_upload(arq.getvalue(), arq.name)
+            df_temp, msg_arq = processar_arquivo_upload(arq.getvalue(), arq.name)
             if df_temp is not None:
                 lista_dfs.append(df_temp)
                 nomes_arquivos.append(arq.name)
+            else:
+                st.error(f"❌ {msg_arq}")
         if lista_dfs:
             if len(lista_dfs) == 1:
                 _renderizar_auditoria_inventario_unico(
