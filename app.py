@@ -1,11 +1,24 @@
 # ====================================================================================
-# ⚡ GRUPO KMB // PROTOCOLO J.A.R.V.I.S. (VERSÃO OFICIAL UNIFICADA COMPLETA - CORRIGIDA)
+# ⚡ GRUPO KMB // PROTOCOLO J.A.R.V.I.S. (VERSÃO ORGANIZADA - ARQUIVO ÚNICO)
+# ====================================================================================
+# ÍNDICE DE SEÇÕES (BUSQUE POR "SEÇÃO X:" PARA LOCALIZAR RÁPIDO):
+#   SEÇÃO 1: Imports e Configurações Globais / Visuais
+#   SEÇÃO 2: Utilitários, Leitura de Arquivos e Cálculo de Métricas Gerenciais
+#   SEÇÃO 3: Gerador de Etiquetas QR Code KMB (PDF A4 - 14 por Página)
+#   SEÇÃO 4: Conferência de Estoque e Localização (Excel e PDF)
+#   SEÇÃO 5: Relatórios Executivos C-Level (Indicadores PDF, Excel, Word, PDF, PPTX)
+#   SEÇÃO 6: Bloco 4 - Memória, Justificar e Resumo de Inventário
+#   SEÇÃO 7: Interface Streamlit (Autenticação, Menus e Modos de Operação)
+# ====================================================================================
+
+
+# ====================================================================================
+# SEÇÃO 1: IMPORTS E CONFIGURAÇÕES GLOBAIS / VISUAIS
 # ====================================================================================
 import io
-import json
 import os
+
 import docx
-from docx.shared import Inches, Pt, RGBColor
 import openpyxl
 from openpyxl.chart import BarChart, Reference
 from openpyxl.drawing.image import Image as OpenpyxlImage
@@ -22,17 +35,58 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches as PptxInches, Pt as PptxPt
 import qrcode
-
-# ReportLab para PDFs profissionais com rodapé gráfico personalizado
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape, letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
-from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import (
+    HRFlowable,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
 import streamlit as st
 
+OPCOES_JUSTIFICATIVA_EXCEL = (
+    '"Furto / Perda,Erro de Contagem / Bipagem,Avaria / Vencido,'
+    'Divergência de Recebimento,Troca / Devolução não lançada,'
+    'Produto sem saldo (Congelado 0),Outros"'
+)
 
+CSS_TELA_LOGIN = """
+<style>
+.stApp { background-color: #0b0f19; color: #f3f4f6; font-family: 'Inter', 'Segoe UI', monospace; }
+</style>
+"""
+
+CSS_TELA_PRINCIPAL = """
+<style>
+.stApp { background-color: #0b0f19; color: #f3f4f6; font-family: 'Inter', 'Segoe UI', monospace; }
+.main-header { padding: 0px 0; border-bottom: 1px solid #1f293d; margin-bottom: 20px; }
+.jarvis-title {
+    font-size: 1.7rem; font-weight: 800; letter-spacing: 1.5px;
+    background: linear-gradient(90deg, #00f2fe 0%, #3b82f6 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+</style>
+"""
+
+
+def obter_caminho_brasao():
+    """Localiza o arquivo oficial do brasão/logo na pasta atual."""
+    if os.path.exists("brasao_sem_fundo.png"):
+        return "brasao_sem_fundo.png"
+    if os.path.exists("1000352084.jpg"):
+        return "1000352084.jpg"
+    return None
+
+
+# ====================================================================================
+# SEÇÃO 2: UTILITÁRIOS, LEITURA DE ARQUIVOS E CÁLCULO DE MÉTRICAS GERENCIAIS
+# ====================================================================================
 def limpar_colunas_duplicadas(df):
     novas_colunas = []
     contagem = {}
@@ -125,6 +179,13 @@ def identificar_coluna_ideal(colunas_numericas, palavras_alvo):
             ):
                 return idx
     return 0
+
+
+def limpar_nome_local(val):
+    s = str(val).strip()
+    if s.endswith(".0"):
+        s = s[:-2]
+    return s
 
 
 def formatar_kpi_html(
@@ -283,18 +344,23 @@ def calcular_metricas_gerenciais(lista_dfs_tupla, nomes_tupla):
     return resumo_ficheiros
 
 
-def limpar_nome_local(val):
-    s = str(val).strip()
-    if s.endswith(".0"):
-        s = s[:-2]
-    return s
+def _obter_col_valor_ajuste(df, num_cols):
+    if "Valor de Ajuste (R$)" in df.columns:
+        return "Valor de Ajuste (R$)"
+    return next(
+        (
+            c
+            for c in num_cols
+            if "ajuste" in c.lower() and "valor" in c.lower()
+        ),
+        num_cols[0] if num_cols else None,
+    )
 
 
 # ====================================================================================
-# BLOCO 3: GERADOR DE ETIQUETAS QR CODE KMB (A4 - 2 COLUNAS / 14 POR PÁGINA)
+# SEÇÃO 3: GERADOR DE ETIQUETAS QR CODE KMB (PDF A4 - 14 POR PÁGINA)
 # ====================================================================================
 class EtiquetasNumberedCanvas(canvas.Canvas):
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._saved_page_states = []
@@ -323,7 +389,6 @@ class EtiquetasNumberedCanvas(canvas.Canvas):
 def gerar_pdf_etiquetas_kmb(inicio, fim, caminho_brasao):
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=A4)
-    # Medidas exatas do modelo: 2 colunas x 7 linhas = 14 etiquetas por página A4
     margin_top = 38.0
     row_height = 104.0
     col_width = 272.0
@@ -352,10 +417,8 @@ def gerar_pdf_etiquetas_kmb(inicio, fim, caminho_brasao):
 
     for idx, num in enumerate(range(inicio, fim + 1)):
         pos_na_pagina = idx % 14
-        # Inicia nova página a cada 14 etiquetas (exceto na primeira)
         if idx > 0 and pos_na_pagina == 0:
             c.showPage()
-        # Desenha o rodapé assim que inicia a página
         if pos_na_pagina == 0:
             pagina_atual = (idx // 14) + 1
             desenhar_rodape(pagina_atual)
@@ -366,22 +429,19 @@ def gerar_pdf_etiquetas_kmb(inicio, fim, caminho_brasao):
         x_qr = x
         x_num = x_qr + w_qr
         x_brasao = x_num + w_num
-        # Bordas externas e divisórias internas
         c.setStrokeColorRGB(0.15, 0.15, 0.15)
         c.setLineWidth(0.8)
         c.rect(x, y, col_width, row_height)
         c.line(x_num, y, x_num, y + row_height)
         c.line(x_brasao, y, x_brasao, y + row_height)
-        # QR Code em memória apenas com o número formatado (sem prefixo)
         str_num = f"{num:02d}"
-        texto_qr = str_num
         qr = qrcode.QRCode(
             version=1,
             error_correction=qrcode.constants.ERROR_CORRECT_M,
             box_size=10,
             border=1,
         )
-        qr.add_data(texto_qr)
+        qr.add_data(str_num)
         qr.make(fit=True)
         img_qr = qr.make_image(fill_color="black", back_color="white")
         qr_buf = io.BytesIO()
@@ -395,7 +455,6 @@ def gerar_pdf_etiquetas_kmb(inicio, fim, caminho_brasao):
             height=row_height - 10,
             preserveAspectRatio=True,
         )
-        # Número grande e encorpado preenchendo a célula central
         c.setFillColorRGB(0, 0, 0)
         if len(str_num) <= 2:
             font_size = 74
@@ -410,7 +469,6 @@ def gerar_pdf_etiquetas_kmb(inicio, fim, caminho_brasao):
         c.drawCentredString(
             x_num + (w_num / 2.0), y + (row_height / 2.0) - y_offset, str_num
         )
-        # Brasão na terceira coluna
         if brasao_reader:
             c.drawImage(
                 brasao_reader,
@@ -427,35 +485,10 @@ def gerar_pdf_etiquetas_kmb(inicio, fim, caminho_brasao):
 
 
 # ====================================================================================
-# GERADOR DO EXCEL DE CONFERÊNCIA (COM BORDAS PRETAS NÍTIDAS)
+# SEÇÃO 4: CONFERÊNCIA DE ESTOQUE E LOCALIZAÇÃO (EXCEL E PDF)
 # ====================================================================================
-def gerar_planilha_filtrada_kmb(
-    df_localizacao, df_estoque, numero_loja_input, tipo_filtro
-):
-    wb = openpyxl.Workbook()
-    fonte_padrao = Font(name="Arial", size=10)
-    fonte_descricao_excel = Font(name="Arial", size=9)
-    fonte_negrito = Font(name="Arial", size=10, bold=True)
-    fonte_cabecalho = Font(name="Arial", size=10, bold=True, color="FFFFFF")
-    fill_cabecalho = PatternFill(
-        start_color="1F4E78", end_color="1F4E78", fill_type="solid"
-    )
-    fill_cinza_claro = PatternFill(
-        start_color="D9D9D9", end_color="D9D9D9", fill_type="solid"
-    )
-    # Borda fina preta (#000000) para garantir forte destaque na impressão
-    borda_fina = Border(
-        left=Side(style="thin", color="000000"),
-        right=Side(style="thin", color="000000"),
-        top=Side(style="thin", color="000000"),
-        bottom=Side(style="thin", color="000000"),
-    )
-    borda_destaque = Border(
-        left=Side(style="medium", color="000000"),
-        right=Side(style="medium", color="000000"),
-        top=Side(style="medium", color="000000"),
-        bottom=Side(style="medium", color="000000"),
-    )
+def _preparar_itens_conferencia(df_localizacao, df_estoque, tipo_filtro):
+    """Consolida contagens por local e filtra itens de acordo com o tipo selecionado."""
     col_loc = next(
         (c for c in df_localizacao.columns if "local" in c.lower()),
         df_localizacao.columns[2],
@@ -497,6 +530,7 @@ def gerar_planilha_filtrada_kmb(
             descricoes_comptar[cod] = desc
         locais_por_produto[cod].append((loc, qtd))
         soma_comptar_por_produto[cod] += qtd
+
     col_cod_est = next(
         (c for c in df_estoque.columns if "codigo" in c.lower()), "Codigo"
     )
@@ -508,6 +542,7 @@ def gerar_planilha_filtrada_kmb(
     )
     codigos_estoque_set = set(df_estoque[col_cod_est].astype(str).str.strip().values)
     itens_filtrados_temp = []
+
     if tipo_filtro == "SEM_SALDO":
         for cod, locs in locais_por_produto.items():
             if cod not in codigos_estoque_set:
@@ -524,17 +559,17 @@ def gerar_planilha_filtrada_kmb(
                     locs,
                 ))
     elif tipo_filtro == "ZERADOS":
-        for idx, row in df_estoque.iterrows():
+        for _, row in df_estoque.iterrows():
             cod = str(row.get(col_cod_est, "")).strip()
             if cod not in locais_por_produto:
-                desc = row.get(col_desc_est, "")
+                desc = str(row.get(col_desc_est, ""))
                 try:
                     est = int(float(row.get(col_est, 0)))
                 except Exception:
                     est = 0
                 itens_filtrados_temp.append((cod, desc, est, False, 0, -est, []))
     else:
-        for idx, row in df_estoque.iterrows():
+        for _, row in df_estoque.iterrows():
             cod = str(row.get(col_cod_est, "")).strip()
             desc = str(row.get(col_desc_est, ""))
             try:
@@ -566,11 +601,45 @@ def gerar_planilha_filtrada_kmb(
                     divergencia_val,
                     locs_prod,
                 ))
+
     itens_filtrados_temp.sort(key=lambda x: str(x[1]).strip().upper())
     locais_com_contagem = [
         len(l[6]) for l in itens_filtrados_temp if len(l[6]) > 0
     ]
     max_locais_encontrados = max(locais_com_contagem) if locais_com_contagem else 1
+    return itens_filtrados_temp, max_locais_encontrados
+
+
+def gerar_planilha_filtrada_kmb(
+    df_localizacao, df_estoque, numero_loja_input, tipo_filtro
+):
+    wb = openpyxl.Workbook()
+    fonte_padrao = Font(name="Arial", size=10)
+    fonte_descricao_excel = Font(name="Arial", size=9)
+    fonte_negrito = Font(name="Arial", size=10, bold=True)
+    fonte_cabecalho = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+    fill_cabecalho = PatternFill(
+        start_color="1F4E78", end_color="1F4E78", fill_type="solid"
+    )
+    fill_cinza_claro = PatternFill(
+        start_color="D9D9D9", end_color="D9D9D9", fill_type="solid"
+    )
+    borda_fina = Border(
+        left=Side(style="thin", color="000000"),
+        right=Side(style="thin", color="000000"),
+        top=Side(style="thin", color="000000"),
+        bottom=Side(style="thin", color="000000"),
+    )
+    borda_destaque = Border(
+        left=Side(style="medium", color="000000"),
+        right=Side(style="medium", color="000000"),
+        top=Side(style="medium", color="000000"),
+        bottom=Side(style="medium", color="000000"),
+    )
+
+    itens_filtrados_temp, max_locais_encontrados = _preparar_itens_conferencia(
+        df_localizacao, df_estoque, tipo_filtro
+    )
     nome_aba = (
         "Itens Sem Saldo"
         if tipo_filtro == "SEM_SALDO"
@@ -593,11 +662,8 @@ def gerar_planilha_filtrada_kmb(
     ws_saldo.oddFooter.left.text = f"Loja: {numero_loja_input} | Grupo KMB"
     ws_saldo.oddFooter.center.text = "Exatidão • Controle • Eficiência"
     ws_saldo.oddFooter.right.text = "Página &P de &N"
-    caminho_brasao_timbre = (
-        "brasao_sem_fundo.png"
-        if os.path.exists("brasao_sem_fundo.png")
-        else ("1000352084.jpg" if os.path.exists("1000352084.jpg") else None)
-    )
+
+    caminho_brasao_timbre = obter_caminho_brasao()
     if caminho_brasao_timbre:
         try:
             img_timbre = OpenpyxlImage(caminho_brasao_timbre)
@@ -606,6 +672,7 @@ def gerar_planilha_filtrada_kmb(
             ws_saldo.add_image(img_timbre, "A1")
         except Exception:
             pass
+
     ws_saldo["D1"] = "DATA:"
     ws_saldo["D1"].font = fonte_negrito
     ws_saldo["D1"].alignment = Alignment(horizontal="center", vertical="center")
@@ -622,17 +689,13 @@ def gerar_planilha_filtrada_kmb(
     ws_saldo["E2"].font = fonte_negrito
     ws_saldo["E2"].alignment = Alignment(horizontal="center", vertical="center")
     ws_saldo["E2"].border = borda_destaque
+
     headers_saldo = ["Codigo", "Descrição", "Estoque", "COMPTAR", "DIVERGÊNCIA"]
     for i in range(1, max_locais_encontrados + 1):
-        if i == 1:
-            headers_saldo.append("CONT. 1")
-        else:
-            headers_saldo.append(str(int(i)))
+        headers_saldo.append("CONT. 1" if i == 1 else str(int(i)))
     for i in range(1, max_locais_encontrados + 1):
-        if i == 1:
-            headers_saldo.append("Local 1")
-        else:
-            headers_saldo.append(str(int(i)))
+        headers_saldo.append("Local 1" if i == 1 else str(int(i)))
+
     ws_saldo.row_dimensions[1].height = 24
     ws_saldo.row_dimensions[2].height = 20
     ws_saldo.row_dimensions[3].height = 10
@@ -645,10 +708,12 @@ def gerar_planilha_filtrada_kmb(
         cell.fill = fill_cabecalho
         cell.alignment = Alignment(horizontal="center", vertical="center")
         cell.border = borda_fina
+
     ws_saldo.print_title_rows = "4:4"
     ws_saldo.auto_filter.ref = (
         f"A4:{get_column_letter(len(headers_saldo))}{ws_saldo.max_row}"
     )
+
     for (
         cod,
         desc,
@@ -667,8 +732,7 @@ def gerar_planilha_filtrada_kmb(
                 if i < len(locs_prod):
                     val_num = locs_prod[i][1]
                     try:
-                        val_int = int(float(val_num))
-                        contagens_vals.append(val_int)
+                        contagens_vals.append(int(float(val_num)))
                     except Exception:
                         contagens_vals.append(val_num)
                 else:
@@ -686,14 +750,14 @@ def gerar_planilha_filtrada_kmb(
         linha_dados.extend(contagens_vals)
         linha_dados.extend(locais_vals)
         ws_saldo.append(linha_dados)
+
     for row in ws_saldo.iter_rows(
         min_row=5, max_row=ws_saldo.max_row, min_col=1, max_col=len(headers_saldo)
     ):
         for cell in row:
-            if cell.column == 2:
-                cell.font = fonte_descricao_excel
-            else:
-                cell.font = fonte_padrao
+            cell.font = (
+                fonte_descricao_excel if cell.column == 2 else fonte_padrao
+            )
             cell.border = borda_fina
             if cell.row >= 5 and cell.column >= 3:
                 if isinstance(cell.value, (int, float)):
@@ -701,12 +765,11 @@ def gerar_planilha_filtrada_kmb(
                 if cell.column == 5:
                     cell.fill = fill_cinza_claro
                     cell.font = Font(name="Arial", size=10, bold=True)
-            if cell.column in [1, 3, 4, 5]:
-                cell.alignment = Alignment(horizontal="center", vertical="center")
-            elif cell.column == 2:
+            if cell.column == 2:
                 cell.alignment = Alignment(horizontal="left", vertical="center")
             else:
                 cell.alignment = Alignment(horizontal="center", vertical="center")
+
     for col in ws_saldo.columns:
         max_len = 0
         col_letter = get_column_letter(col[0].column)
@@ -716,17 +779,14 @@ def gerar_planilha_filtrada_kmb(
                 if not val_str.startswith("="):
                     max_len = max(max_len, len(val_str))
         ws_saldo.column_dimensions[col_letter].width = max(max_len + 2, 7)
+
     buffer = io.BytesIO()
     wb.save(buffer)
     buffer.seek(0)
     return buffer
 
 
-# ====================================================================================
-# GERADOR DE PDF DE CONFERÊNCIA OTIMIZADO (MULTIPLICADOR CORRIGIDO PARA 4.2)
-# ====================================================================================
 class NumberedCanvas(canvas.Canvas):
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._saved_page_states = []
@@ -747,16 +807,12 @@ class NumberedCanvas(canvas.Canvas):
         self.saveState()
         self.setFont("Helvetica", 7)
         self.setFillColor(colors.HexColor("#64748b"))
-        largura_pagina, altura_pagina = self._pagesize
+        largura_pagina, _ = self._pagesize
         margem = 10
         self.setStrokeColor(colors.HexColor("#000000"))
         self.setLineWidth(0.5)
         self.line(margem, 22, largura_pagina - margem, 22)
-        caminho_brasao = (
-            "brasao_sem_fundo.png"
-            if os.path.exists("brasao_sem_fundo.png")
-            else ("1000352084.jpg" if os.path.exists("1000352084.jpg") else None)
-        )
+        caminho_brasao = obter_caminho_brasao()
         if caminho_brasao:
             try:
                 self.drawImage(
@@ -782,121 +838,9 @@ class NumberedCanvas(canvas.Canvas):
 def gerar_pdf_conferencia_kmb(
     df_localizacao, df_estoque, numero_loja_input, tipo_filtro
 ):
-    col_loc = next(
-        (c for c in df_localizacao.columns if "local" in c.lower()),
-        df_localizacao.columns[2],
+    itens_filtrados_temp, max_locais_encontrados = _preparar_itens_conferencia(
+        df_localizacao, df_estoque, tipo_filtro
     )
-    col_cod_loc = next(
-        (
-            c
-            for c in df_localizacao.columns
-            if "codigo" in c.lower() or "cod" in c.lower()
-        ),
-        df_localizacao.columns[3],
-    )
-    col_desc_loc = next(
-        (c for c in df_localizacao.columns if "desc" in c.lower()),
-        df_localizacao.columns[4],
-    )
-    col_qtd_loc = next(
-        (
-            c
-            for c in df_localizacao.columns
-            if "qtd" in c.lower() or "quantidade" in c.lower()
-        ),
-        df_localizacao.columns[5],
-    )
-    locais_por_produto = {}
-    soma_comptar_por_produto = {}
-    descricoes_comptar = {}
-    for _, row in df_localizacao.iterrows():
-        loc = limpar_nome_local(row.get(col_loc, ""))
-        cod = str(row.get(col_cod_loc, "")).strip()
-        desc = str(row.get(col_desc_loc, "")).strip()
-        try:
-            qtd = int(float(row.get(col_qtd_loc, 0)))
-        except Exception:
-            qtd = 0
-        if cod not in locais_por_produto:
-            locais_por_produto[cod] = []
-            soma_comptar_por_produto[cod] = 0
-            descricoes_comptar[cod] = desc
-        locais_por_produto[cod].append((loc, qtd))
-        soma_comptar_por_produto[cod] += qtd
-    col_cod_est = next(
-        (c for c in df_estoque.columns if "codigo" in c.lower()), "Codigo"
-    )
-    col_desc_est = next(
-        (c for c in df_estoque.columns if "desc" in c.lower()), "Descrição"
-    )
-    col_est = next(
-        (c for c in df_estoque.columns if "estoque" in c.lower()), "Estoque"
-    )
-    codigos_estoque_set = set(df_estoque[col_cod_est].astype(str).str.strip().values)
-    itens_filtrados_temp = []
-    if tipo_filtro == "SEM_SALDO":
-        for cod, locs in locais_por_produto.items():
-            if cod not in codigos_estoque_set:
-                desc_item = descricoes_comptar.get(cod, "Item Avulso / Sem Cadastro")
-                soma_comptar_val = soma_comptar_por_produto.get(cod, 0)
-                divergencia_val = soma_comptar_val - 0
-                itens_filtrados_temp.append((
-                    cod,
-                    desc_item,
-                    0,
-                    True,
-                    soma_comptar_val,
-                    divergencia_val,
-                    locs,
-                ))
-    elif tipo_filtro == "ZERADOS":
-        for idx, row in df_estoque.iterrows():
-            cod = str(row.get(col_cod_est, "")).strip()
-            if cod not in locais_por_produto:
-                desc = str(row.get(col_desc_est, ""))
-                try:
-                    est = int(float(row.get(col_est, 0)))
-                except Exception:
-                    est = 0
-                itens_filtrados_temp.append((cod, desc, est, False, 0, -est, []))
-    else:
-        for idx, row in df_estoque.iterrows():
-            cod = str(row.get(col_cod_est, "")).strip()
-            desc = str(row.get(col_desc_est, ""))
-            try:
-                est = int(float(row.get(col_est, 0)))
-            except Exception:
-                est = 0
-            locs_prod = locais_por_produto.get(cod, [])
-            tem_na_comptar = len(locs_prod) > 0
-            soma_comptar_val = (
-                soma_comptar_por_produto.get(cod, 0) if tem_na_comptar else 0
-            )
-            divergencia_val = soma_comptar_val - est
-            incluir = False
-            if tipo_filtro == "TODOS":
-                incluir = True
-            elif tipo_filtro == "FALTAS":
-                if tem_na_comptar and divergencia_val < 0:
-                    incluir = True
-            elif tipo_filtro == "SOBRAS":
-                if tem_na_comptar and divergencia_val > 0:
-                    incluir = True
-            if incluir:
-                itens_filtrados_temp.append((
-                    cod,
-                    desc,
-                    est,
-                    tem_na_comptar,
-                    soma_comptar_val,
-                    divergencia_val,
-                    locs_prod,
-                ))
-    itens_filtrados_temp.sort(key=lambda x: str(x[1]).strip().upper())
-    locais_com_contagem = [
-        len(l[6]) for l in itens_filtrados_temp if len(l[6]) > 0
-    ]
-    max_locais_encontrados = max(locais_com_contagem) if locais_com_contagem else 1
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -949,21 +893,21 @@ def gerar_pdf_conferencia_kmb(
         textColor=colors.HexColor("#111827"),
         alignment=1,
     )
-    story = []
-    story.append(
+    story = [
         Paragraph(
             f"<b>GRUPO KMB // RELATÓRIO DE CONFERÊNCIA ({tipo_filtro})</b> — LOJA:"
             f" {numero_loja_input} | DATA:"
             f" {pd.Timestamp.now().strftime('%d/%m/%Y')}",
             estilo_titulo,
-        )
-    )
-    story.append(Spacer(1, 3))
+        ),
+        Spacer(1, 3),
+    ]
     headers_pdf = ["Código", "Descrição", "EST.", "COMP.", "DIVERG."]
     for i in range(1, max_locais_encontrados + 1):
         headers_pdf.append(f"C.{int(i)}" if i == 1 else str(int(i)))
     for i in range(1, max_locais_encontrados + 1):
         headers_pdf.append(f"Loc.{int(i)}" if i == 1 else str(int(i)))
+
     dados_tabela = [[
         Paragraph(
             f"<nobr>{str(h).strip().replace('.0', '').replace(' ', '&nbsp;')}</nobr>",
@@ -972,6 +916,7 @@ def gerar_pdf_conferencia_kmb(
         for h in headers_pdf
     ]]
     max_chars_por_coluna = [0] * (max_locais_encontrados * 2)
+
     for (
         cod,
         desc,
@@ -992,9 +937,9 @@ def gerar_pdf_conferencia_kmb(
             Paragraph(f"<nobr>{cel_comptar}</nobr>", estilo_td_negrito_centro),
             Paragraph(f"<nobr>{cel_divergencia}</nobr>", estilo_td_negrito_centro),
         ]
-        contagens_vals = []
-        locais_vals = []
         if tem_na_comptar:
+            contagens_vals = []
+            locais_vals = []
             for i in range(max_locais_encontrados):
                 if i < len(locs_prod):
                     val_qtd_str = str(int(float(locs_prod[i][1])))
@@ -1025,33 +970,26 @@ def gerar_pdf_conferencia_kmb(
                 ] + [Paragraph("", estilo_td_negrito_centro)] * (
                     max_locais_encontrados - 1
                 )
-                locais_vals = [
-                    Paragraph("<nobr>Sem&nbsp;local</nobr>", estilo_td_negrito_centro)
-                ] + [Paragraph("", estilo_td_negrito_centro)] * (
-                    max_locais_encontrados - 1
-                )
                 max_chars_por_coluna[0] = max(max_chars_por_coluna[0], 12)
-                max_chars_por_coluna[max_locais_encontrados] = max(
-                    max_chars_por_coluna[max_locais_encontrados], 9
-                )
             else:
                 contagens_vals = [
                     Paragraph("<nobr>0</nobr>", estilo_td_negrito_centro)
                 ] + [Paragraph("", estilo_td_negrito_centro)] * (
                     max_locais_encontrados - 1
                 )
-                locais_vals = [
-                    Paragraph("<nobr>Sem&nbsp;local</nobr>", estilo_td_negrito_centro)
-                ] + [Paragraph("", estilo_td_negrito_centro)] * (
-                    max_locais_encontrados - 1
-                )
                 max_chars_por_coluna[0] = max(max_chars_por_coluna[0], 1)
-                max_chars_por_coluna[max_locais_encontrados] = max(
-                    max_chars_por_coluna[max_locais_encontrados], 9
-                )
+            locais_vals = [
+                Paragraph("<nobr>Sem&nbsp;local</nobr>", estilo_td_negrito_centro)
+            ] + [Paragraph("", estilo_td_negrito_centro)] * (
+                max_locais_encontrados - 1
+            )
+            max_chars_por_coluna[max_locais_encontrados] = max(
+                max_chars_por_coluna[max_locais_encontrados], 9
+            )
         linha_celulas.extend(contagens_vals)
         linha_celulas.extend(locais_vals)
         dados_tabela.append(linha_celulas)
+
     largura_util = 792 - 28
     largura_codigo = 45
     max_len_desc = (
@@ -1067,14 +1005,15 @@ def gerar_pdf_conferencia_kmb(
         largura_codigo + largura_desc + largura_est + largura_comp + largura_div
     )
     largura_restante_total = largura_util - largura_fixa_inicial
+
     pesos_colunas = []
     for idx_col, max_c in enumerate(max_chars_por_coluna):
         header_text = (
             headers_pdf[5 + idx_col] if (5 + idx_col) < len(headers_pdf) else ""
         )
-        peso = max(max_c, len(header_text), 3)
-        pesos_colunas.append(peso)
+        pesos_colunas.append(max(max_c, len(header_text), 3))
     soma_pesos = sum(pesos_colunas) if sum(pesos_colunas) > 0 else 1
+
     col_widths = [
         largura_codigo,
         largura_desc,
@@ -1083,8 +1022,9 @@ def gerar_pdf_conferencia_kmb(
         largura_div,
     ]
     for peso in pesos_colunas:
-        L_calc = (peso / soma_pesos) * largura_restante_total
-        col_widths.append(max(L_calc, 18.0))
+        l_calc = (peso / soma_pesos) * largura_restante_total
+        col_widths.append(max(l_calc, 18.0))
+
     tabela_pdf = Table(dados_tabela, colWidths=col_widths, repeatRows=1)
     idx_col_divergencia = 4
     idx_col_c1 = 5
@@ -1124,7 +1064,7 @@ def gerar_pdf_conferencia_kmb(
 
 
 # ====================================================================================
-# GERADOR DE PDF VISUAL DOS INDICADORES (MODELO C-LEVEL)
+# SEÇÃO 5: RELATÓRIOS EXECUTIVOS C-LEVEL (INDICADORES PDF, EXCEL, WORD, PDF, PPTX)
 # ====================================================================================
 def gerar_pdf_indicadores_tela(resumo_unico, nome_arquivo):
     buffer = io.BytesIO()
@@ -1242,33 +1182,28 @@ def gerar_pdf_indicadores_tela(resumo_unico, nome_arquivo):
         leading=12,
         textColor=colors.HexColor("#334155"),
     )
-    story = []
-    story.append(
+
+    story = [
         Paragraph(
             "<b>GRUPO KMB DIRETORIA EXECUTIVA & AUDITORIA PATRIMONIAL</b>",
             estilo_titulo,
-        )
-    )
-    story.append(
-        Paragraph("Relatório Executivo de Indicadores", estilo_sub_topo)
-    )
-    story.append(
+        ),
+        Paragraph("Relatório Executivo de Indicadores", estilo_sub_topo),
         Paragraph(
             f"Unidade / Arquivo: {nome_arquivo} | Data de Emissão:"
             f" {pd.Timestamp.now().strftime('%d/%m/%Y')}",
             estilo_meta_topo,
-        )
-    )
-    story.append(
+        ),
         HRFlowable(
             width="100%",
             thickness=1.5,
             color=colors.HexColor("#1F4E78"),
             spaceBefore=4,
             spaceAfter=8,
-        )
-    )
-    story.append(Paragraph("1. Indicadores de SKUs e Volumetria", estilo_secao))
+        ),
+        Paragraph("1. Indicadores de SKUs e Volumetria", estilo_secao),
+    ]
+
     dados_tabela_ind = [[
         Paragraph("Indicador Operacional", estilo_th),
         Paragraph("Resultado Apurado", estilo_th_center),
@@ -1337,6 +1272,7 @@ def gerar_pdf_indicadores_tela(resumo_unico, nome_arquivo):
             Paragraph(res, estilo_td_centro),
             Paragraph(det, estilo_td_esq),
         ])
+
     tabela_ind_pdf = Table(dados_tabela_ind, colWidths=[150, 140, 250])
     tabela_ind_pdf.setStyle(
         TableStyle([
@@ -1361,6 +1297,7 @@ def gerar_pdf_indicadores_tela(resumo_unico, nome_arquivo):
     story.append(
         Paragraph("2. Balanço Patrimonial & Impacto Geral", estilo_secao)
     )
+
     cor_impacto = (
         "#10b981" if resumo_unico["impacto_sobre_antes_pct"] >= 0 else "#ef4444"
     )
@@ -1434,6 +1371,7 @@ def gerar_pdf_indicadores_tela(resumo_unico, nome_arquivo):
     story.append(tabela_balanco)
     story.append(Spacer(1, 4))
     story.append(Paragraph("3. Parecer Técnico de Governança", estilo_secao))
+
     status_acuracia = (
         "atendendo à meta corporativa"
         if resumo_unico["acuracia_vol"] >= 97
@@ -1464,9 +1402,6 @@ def gerar_pdf_indicadores_tela(resumo_unico, nome_arquivo):
     return buffer
 
 
-# ====================================================================================
-# FUNÇÕES DE EXPORTAÇÃO C-LEVEL
-# ====================================================================================
 def gerar_excel_gerencial_avancado(lista_dfs, nomes_arquivos):
     resumos = calcular_metricas_gerenciais(
         tuple(lista_dfs), tuple(nomes_arquivos)
@@ -1507,6 +1442,7 @@ def gerar_excel_gerencial_avancado(lista_dfs, nomes_arquivos):
             f"{r['acuracia_fin']:.2f}%",
             status,
         ])
+
     ws2 = wb.create_sheet(title="Divergências e Zerados")
     ws2.views.sheetView[0].showGridLines = True
     headers_detalhe = [
@@ -1532,9 +1468,13 @@ def gerar_excel_gerencial_avancado(lista_dfs, nomes_arquivos):
             None,
         )
         for _, row in df.iterrows():
-            ajuste = row[col_ajuste] if col_ajuste and col_ajuste in df.columns else 0
+            ajuste = (
+                row[col_ajuste] if col_ajuste and col_ajuste in df.columns else 0
+            )
             val_aju = (
-                row[col_val_aju] if col_val_aju and col_val_aju in df.columns else 0
+                row[col_val_aju]
+                if col_val_aju and col_val_aju in df.columns
+                else 0
             )
             saldo_sis = row.get("Saldo em Estoque", 0)
             if ajuste < 0:
@@ -1546,9 +1486,13 @@ def gerar_excel_gerencial_avancado(lista_dfs, nomes_arquivos):
             else:
                 classificacao = "CONFORME"
             data_inv = str(row.get("Data de Abertura", row.get("Data", "N/A")))
-            cod_prod = str(row.get("Código do Produto", row.get("Codigo", "N/A")))
+            cod_prod = str(
+                row.get("Código do Produto", row.get("Codigo", "N/A"))
+            )
             desc_prod = str(
-                row.get("Descrição do Produto", row.get("Descricao", "Item Diversos"))
+                row.get(
+                    "Descrição do Produto", row.get("Descricao", "Item Diversos")
+                )
             )
             ws2.append([
                 nome_arq,
@@ -1560,6 +1504,7 @@ def gerar_excel_gerencial_avancado(lista_dfs, nomes_arquivos):
                 val_aju,
                 classificacao,
             ])
+
     buffer = io.BytesIO()
     wb.save(buffer)
     buffer.seek(0)
@@ -1614,6 +1559,7 @@ def gerar_docx_gerencial_avancado(lista_dfs, nomes_arquivos):
             f"  - Acurácia Volumétrica: {r['acuracia_vol']:.2f}% | Acurácia"
             f" Financeira: {r['acuracia_fin']:.2f}%\n"
         )
+
     doc.add_heading("2. Detalhamento de Divergências Críticas", level=2)
     for idx, df in enumerate(lista_dfs):
         doc.add_paragraph(f"Análise detalhada da base: {nomes_arquivos[idx]}")
@@ -1622,7 +1568,12 @@ def gerar_docx_gerencial_avancado(lista_dfs, nomes_arquivos):
             total_faltas = len(df[df[col_ajuste] < 0])
             total_sobras = len(df[df[col_ajuste] > 0])
             total_zerados = (
-                len(df[(df[col_ajuste] == 0) & (df.get("Saldo em Estoque", 1) == 0)])
+                len(
+                    df[
+                        (df[col_ajuste] == 0)
+                        & (df.get("Saldo em Estoque", 1) == 0)
+                    ]
+                )
                 if "Saldo em Estoque" in df.columns
                 else len(df[df[col_ajuste] == 0])
             )
@@ -1636,6 +1587,7 @@ def gerar_docx_gerencial_avancado(lista_dfs, nomes_arquivos):
                 "Coluna de ajuste não mapeada diretamente para listagem individual"
                 " detalhada neste bloco."
             )
+
     doc.add_heading("3. Validação e Assinatura C-Level", level=2)
     doc.add_paragraph(
         "Declaro que os dados acima foram auditados eletronicamente através do"
@@ -1696,30 +1648,27 @@ def gerar_pdf_gerencial_avancado(lista_dfs, nomes_arquivos):
         textColor=colors.HexColor("#334155"),
         spaceAfter=4,
     )
-    story = []
-    story.append(
+
+    story = [
         Paragraph(
             "⚡ GRUPO KMB // RELATÓRIO DE AUDITORIA PATRIMONIAL C-LEVEL",
             estilo_titulo,
-        )
-    )
-    story.append(
+        ),
         Paragraph(
             "Relatório oficial consolidado contendo indicadores de impacto,"
             " análise de quebras, sobras e itens críticos.",
             estilo_texto,
-        )
-    )
-    story.append(
+        ),
         HRFlowable(
             width="100%",
             thickness=1.5,
             color=colors.HexColor("#3B82F6"),
             spaceBefore=8,
             spaceAfter=12,
-        )
-    )
-    story.append(Paragraph("1. Indicadores Consolidados por Unidade", estilo_sub))
+        ),
+        Paragraph("1. Indicadores Consolidados por Unidade", estilo_sub),
+    ]
+
     for r in resumos:
         texto_unidade = f"""
         <b>• Unidade / Arquivo:</b> {r['nome']}<br/>
@@ -1733,6 +1682,7 @@ def gerar_pdf_gerencial_avancado(lista_dfs, nomes_arquivos):
         """
         story.append(Paragraph(texto_unidade, estilo_texto))
         story.append(Spacer(1, 4))
+
     story.append(Paragraph("2. Detalhamento de Divergências Críticas", estilo_sub))
     for idx, df in enumerate(lista_dfs):
         col_ajuste = "Ajuste" if "Ajuste" in df.columns else None
@@ -1740,7 +1690,12 @@ def gerar_pdf_gerencial_avancado(lista_dfs, nomes_arquivos):
             total_faltas = len(df[df[col_ajuste] < 0])
             total_sobras = len(df[df[col_ajuste] > 0])
             total_zerados = (
-                len(df[(df[col_ajuste] == 0) & (df.get("Saldo em Estoque", 1) == 0)])
+                len(
+                    df[
+                        (df[col_ajuste] == 0)
+                        & (df.get("Saldo em Estoque", 1) == 0)
+                    ]
+                )
                 if "Saldo em Estoque" in df.columns
                 else len(df[df[col_ajuste] == 0])
             )
@@ -1752,6 +1707,7 @@ def gerar_pdf_gerencial_avancado(lista_dfs, nomes_arquivos):
             """
             story.append(Paragraph(texto_detalhe, estilo_texto))
             story.append(Spacer(1, 4))
+
     story.append(Paragraph("3. Validação e Assinatura C-Level", estilo_sub))
     story.append(
         Paragraph(
@@ -1778,7 +1734,7 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
         tuple(lista_dfs), tuple(nomes_arquivos)
     )
     prs = Presentation()
-    slide_layout = prs.slide_layouts[6]  # em branco
+    slide_layout = prs.slide_layouts[6]
     slide1 = prs.slides.add_slide(slide_layout)
     bg1 = slide1.shapes.add_shape(
         MSO_SHAPE.RECTANGLE, 0, 0, prs.slide_width, prs.slide_height
@@ -1786,6 +1742,7 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
     bg1.fill.solid()
     bg1.fill.fore_color.rgb = PptxRGBColor(11, 15, 25)
     bg1.line.fill.background()
+
     tb1 = slide1.shapes.add_textbox(
         PptxInches(1), PptxInches(1.8), PptxInches(11.3), PptxInches(4)
     )
@@ -1797,12 +1754,14 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
     p1.font.bold = True
     p1.font.color.rgb = PptxRGBColor(0, 242, 254)
     p1.alignment = PP_ALIGN.CENTER
+
     p2 = tf1.add_paragraph()
     p2.text = "Relatório Executivo de Auditoria Patrimonial & Indicadores"
     p2.font.size = PptxPt(20)
     p2.font.color.rgb = PptxRGBColor(243, 244, 246)
     p2.space_before = PptxPt(12)
     p2.alignment = PP_ALIGN.CENTER
+
     p3 = tf1.add_paragraph()
     p3.text = (
         f"Data de Emissão: {pd.Timestamp.now().strftime('%d/%m/%Y')} | Protocolo"
@@ -1812,17 +1771,18 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
     p3.font.color.rgb = PptxRGBColor(156, 163, 175)
     p3.space_before = PptxPt(25)
     p3.alignment = PP_ALIGN.CENTER
+
     for r in resumos:
         slide2 = prs.slides.add_slide(slide_layout)
         tb_head2 = slide2.shapes.add_textbox(
             PptxInches(0.8), PptxInches(0.5), PptxInches(11.5), PptxInches(0.8)
         )
-        tf_head2 = tb_head2.text_frame
-        p_h2 = tf_head2.paragraphs[0]
+        p_h2 = tb_head2.text_frame.paragraphs[0]
         p_h2.text = f"📋 Resumo Executivo // {r['nome']}"
         p_h2.font.size = PptxPt(22)
         p_h2.font.bold = True
         p_h2.font.color.rgb = PptxRGBColor(31, 78, 120)
+
         card_res = slide2.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
             PptxInches(0.8),
@@ -1842,7 +1802,7 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
         p_rt.font.size = PptxPt(16)
         p_rt.font.bold = True
         p_rt.font.color.rgb = PptxRGBColor(31, 78, 120)
-        for l in [
+        for linha in [
             (
                 f"• Total de SKUs Auditados: {r['total_skus']:,} itens (SKUs Pré:"
                 f" {r['skus_pre_inventario']:,})"
@@ -1860,20 +1820,21 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
             ),
         ]:
             pl = tf_res.add_paragraph()
-            pl.text = l
+            pl.text = linha
             pl.font.size = PptxPt(14)
             pl.font.color.rgb = PptxRGBColor(51, 65, 85)
             pl.space_before = PptxPt(12)
+
         slide3 = prs.slides.add_slide(slide_layout)
         tb_head3 = slide3.shapes.add_textbox(
             PptxInches(0.8), PptxInches(0.5), PptxInches(11.5), PptxInches(0.8)
         )
-        tf_head3 = tb_head3.text_frame
-        p_h3 = tf_head3.paragraphs[0]
+        p_h3 = tb_head3.text_frame.paragraphs[0]
         p_h3.text = f"📊 Indicadores de SKUs & Volumetria // {r['nome']}"
         p_h3.font.size = PptxPt(22)
         p_h3.font.bold = True
         p_h3.font.color.rgb = PptxRGBColor(31, 78, 120)
+
         card3_l = slide3.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
             PptxInches(0.8),
@@ -1911,6 +1872,7 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
             pt.font.size = PptxPt(13)
             pt.font.color.rgb = PptxRGBColor(51, 65, 85)
             pt.space_before = PptxPt(10)
+
         card3_r = slide3.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
             PptxInches(6.6),
@@ -1941,16 +1903,17 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
             pt.font.size = PptxPt(13)
             pt.font.color.rgb = PptxRGBColor(51, 65, 85)
             pt.space_before = PptxPt(10)
+
         slide4 = prs.slides.add_slide(slide_layout)
         tb_head4 = slide4.shapes.add_textbox(
             PptxInches(0.8), PptxInches(0.5), PptxInches(11.5), PptxInches(0.8)
         )
-        tf_head4 = tb_head4.text_frame
-        p_h4 = tf_head4.paragraphs[0]
+        p_h4 = tb_head4.text_frame.paragraphs[0]
         p_h4.text = f"💰 Balanço Patrimonial & Impacto // {r['nome']}"
         p_h4.font.size = PptxPt(22)
         p_h4.font.bold = True
         p_h4.font.color.rgb = PptxRGBColor(31, 78, 120)
+
         card4 = slide4.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
             PptxInches(0.8),
@@ -1983,16 +1946,17 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
             pt.font.size = PptxPt(13.5)
             pt.font.color.rgb = PptxRGBColor(51, 65, 85)
             pt.space_before = PptxPt(10)
+
         slide5 = prs.slides.add_slide(slide_layout)
         tb_head5 = slide5.shapes.add_textbox(
             PptxInches(0.8), PptxInches(0.5), PptxInches(11.5), PptxInches(0.8)
         )
-        tf_head5 = tb_head5.text_frame
-        p_h5 = tf_head5.paragraphs[0]
+        p_h5 = tb_head5.text_frame.paragraphs[0]
         p_h5.text = f"🚨 Análise de Criticidade & Desvios // {r['nome']}"
         p_h5.font.size = PptxPt(22)
         p_h5.font.bold = True
         p_h5.font.color.rgb = PptxRGBColor(31, 78, 120)
+
         card5 = slide5.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
             PptxInches(0.8),
@@ -2027,16 +1991,17 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
             pt.font.size = PptxPt(13.5)
             pt.font.color.rgb = PptxRGBColor(51, 65, 85)
             pt.space_before = PptxPt(12)
+
         slide6 = prs.slides.add_slide(slide_layout)
         tb_head6 = slide6.shapes.add_textbox(
             PptxInches(0.8), PptxInches(0.5), PptxInches(11.5), PptxInches(0.8)
         )
-        tf_head6 = tb_head6.text_frame
-        p_h6 = tf_head6.paragraphs[0]
+        p_h6 = tb_head6.text_frame.paragraphs[0]
         p_h6.text = f"🎯 Plano de Ação C-Level & Governança // {r['nome']}"
         p_h6.font.size = PptxPt(22)
         p_h6.font.bold = True
         p_h6.font.color.rgb = PptxRGBColor(31, 78, 120)
+
         card6 = slide6.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
             PptxInches(0.8),
@@ -2080,6 +2045,7 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
             pt.font.size = PptxPt(13)
             pt.font.color.rgb = PptxRGBColor(51, 65, 85)
             pt.space_before = PptxPt(10)
+
     buffer = io.BytesIO()
     prs.save(buffer)
     buffer.seek(0)
@@ -2087,7 +2053,7 @@ def gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos):
 
 
 # ====================================================================================
-# BLOCO 4: AUTOMAÇÃO DE RELATÓRIO DE INVENTÁRIO (MEMÓRIA, JUSTIFICAR & RESUMO)
+# SEÇÃO 6: BLOCO 4 - MEMÓRIA, JUSTIFICAR E RESUMO DE INVENTÁRIO
 # ====================================================================================
 def _b4_ler_csv_inventario(uploaded_file):
     """Lê o arquivo CSV exportado do sistema tratando codificação, separador e colunas monetárias."""
@@ -2151,7 +2117,9 @@ def _b4_ler_inventario_anterior(uploaded_file):
             )
     else:
         xls = pd.ExcelFile(io.BytesIO(raw_bytes))
-        df_ant = pd.read_excel(io.BytesIO(raw_bytes), sheet_name=xls.sheet_names[0])
+        df_ant = pd.read_excel(
+            io.BytesIO(raw_bytes), sheet_name=xls.sheet_names[0]
+        )
         if (
             "Código do Produto" not in df_ant.columns
             or "Ajuste" not in df_ant.columns
@@ -2168,8 +2136,6 @@ def _b4_ler_inventario_anterior(uploaded_file):
 def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
     nome_aba_base = os.path.splitext(nome_arquivo_csv)[0][:31]
 
-    # Regra da aba JUSTIFICAR:
-    # Negativos (< 0), Sobras (> 0) ou Congelado == 0
     condicao = (
         (df_atual["Ajuste"] < 0)
         | (df_atual["Ajuste"] > 0)
@@ -2182,7 +2148,6 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
 
     wb = openpyxl.Workbook()
 
-    # Paleta de estilos
     navy_dark = "1E3A5F"
     zebra_fill_hex = "F7FAFC"
     border_gray = "CBD5E0"
@@ -2217,9 +2182,7 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
         right=Side(style="thin", color=border_gray),
     )
 
-    # =========================================================================
-    # ABA 1: CÓPIA DO ARQUIVO CSV
-    # =========================================================================
+    # ABA 1: Cópia do arquivo CSV
     ws_base = wb.active
     ws_base.title = nome_aba_base
 
@@ -2277,9 +2240,7 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
     for i, w in enumerate(larguras_base[: ws_base.max_column], start=1):
         ws_base.column_dimensions[get_column_letter(i)].width = w
 
-    # =========================================================================
     # ABA 2: JUSTIFICAR
-    # =========================================================================
     ws_just = wb.create_sheet(title="JUSTIFICAR")
 
     headers_just = [
@@ -2300,9 +2261,13 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
         c = ws_just.cell(1, col_idx)
         if col_idx == 8:
             c.fill = PatternFill(
-                fill_type="solid", start_color=ant_header_fill, end_color=ant_header_fill
+                fill_type="solid",
+                start_color=ant_header_fill,
+                end_color=ant_header_fill,
             )
-            c.font = Font(name="Calibri", size=11, bold=True, color=ant_header_font)
+            c.font = Font(
+                name="Calibri", size=11, bold=True, color=ant_header_font
+            )
         else:
             c.fill = fill_header
             c.font = font_header
@@ -2361,7 +2326,9 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
                     name="Calibri", size=11, bold=True, color=ant_header_font
                 )
                 cell.fill = PatternFill(
-                    fill_type="solid", start_color=ant_cell_fill, end_color=ant_cell_fill
+                    fill_type="solid",
+                    start_color=ant_cell_fill,
+                    end_color=ant_cell_fill,
                 )
                 cell.alignment = Alignment(horizontal="center", vertical="center")
             else:
@@ -2369,9 +2336,13 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
                 if idx % 2 == 1:
                     cell.fill = fill_zebra
                 if c_idx in [1, 3, 4, 5, 6, 7]:
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                    cell.alignment = Alignment(
+                        horizontal="center", vertical="center"
+                    )
                 else:
-                    cell.alignment = Alignment(horizontal="left", vertical="center")
+                    cell.alignment = Alignment(
+                        horizontal="left", vertical="center"
+                    )
 
     total_row = ws_just.max_row + 1
     ws_just.cell(total_row, 1, "TOTAL").font = font_bold
@@ -2422,11 +2393,7 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
 
     dv_just = DataValidation(
         type="list",
-        formula1=(
-            '"Furto / Perda,Erro de Contagem / Bipagem,Avaria /'
-            " Vencido,Divergência de Recebimento,Troca / Devolução não"
-            ' lançada,Produto sem saldo (Congelado 0),Outros"'
-        ),
+        formula1=OPCOES_JUSTIFICATIVA_EXCEL,
         allow_blank=True,
     )
     ws_just.add_data_validation(dv_just)
@@ -2439,9 +2406,7 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
     ws_just.freeze_panes = "A2"
     ws_just.auto_filter.ref = f"A1:J{total_row-1}"
 
-    # =========================================================================
-    # ABA 3: RESUMO (Valores calculados em Python para funcionar em PC e Celular)
-    # =========================================================================
+    # ABA 3: RESUMO
     ws_res = wb.create_sheet(title="RESUMO")
 
     loja_titulo = (
@@ -2486,7 +2451,11 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
             "Total de SKUs Inventariados",
             int(len(df_atual)),
             int(df_atual["Digitado"].sum()),
-            round(float(df_atual[val_est_col].sum()), 2) if val_est_col else 0.0,
+            (
+                round(float(df_atual[val_est_col].sum()), 2)
+                if val_est_col
+                else 0.0
+            ),
         ),
         (
             "Itens sem Divergência (Ajuste = 0)",
@@ -2565,13 +2534,8 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
     chart.title = "Divergências por Tipo (Qtd. de Itens)"
     chart.y_axis.title = "Qtd. Itens"
     chart.x_axis.title = "Categoria"
-
-    # Dados pegam as quantidades da coluna B (linhas 5 a 8)
     data_ref = Reference(ws_res, min_col=2, min_row=5, max_row=8)
-
-    # Categorias pegam os nomes na coluna A (linhas 5 a 8) exatamente na mesma altura dos dados
     cats_ref = Reference(ws_res, min_col=1, min_row=5, max_row=8)
-
     chart.add_data(data_ref, titles_from_data=False)
     chart.set_categories(cats_ref)
     chart.legend = None
@@ -2598,7 +2562,6 @@ def renderizar_bloco_4_justificar():
     )
 
     col1, col2 = st.columns(2)
-
     with col1:
         arquivo_csv = st.file_uploader(
             "1. Arquivo CSV do Inventário Atual (Obrigatório)",
@@ -2606,7 +2569,6 @@ def renderizar_bloco_4_justificar():
             help="Ex: 11021.23.11.2026.csv",
             key="b4_arquivo_csv",
         )
-
     with col2:
         arquivo_anterior = st.file_uploader(
             "2. CSV do Inventário Anterior (Opcional)",
@@ -2632,7 +2594,9 @@ def renderizar_bloco_4_justificar():
             try:
                 with st.spinner("Processando arquivos e gerando planilha..."):
                     df_atual = _b4_ler_csv_inventario(arquivo_csv)
-                    mapa_anterior = _b4_ler_inventario_anterior(arquivo_anterior)
+                    mapa_anterior = _b4_ler_inventario_anterior(
+                        arquivo_anterior
+                    )
                     excel_bytes, df_just = _b4_gerar_excel_memoria(
                         df_atual, mapa_anterior, arquivo_csv.name
                     )
@@ -2658,9 +2622,7 @@ def renderizar_bloco_4_justificar():
                         f" justificativa (de {len(df_atual)} itens totais)."
                     )
 
-                    nome_saida = (
-                        f"Relatorio_Inventario_{os.path.splitext(arquivo_csv.name)[0]}.xlsx"
-                    )
+                    nome_saida = f"Relatorio_Inventario_{os.path.splitext(arquivo_csv.name)[0]}.xlsx"
                     st.download_button(
                         label="📥 Baixar Planilha Excel (.xlsx)",
                         data=excel_bytes,
@@ -2673,68 +2635,932 @@ def renderizar_bloco_4_justificar():
                     with st.expander(
                         "👀 Pré-visualizar itens da aba JUSTIFICAR", expanded=True
                     ):
-                        st.dataframe(df_preview, use_container_width=True, hide_index=True)
+                        st.dataframe(
+                            df_preview,
+                            use_container_width=True,
+                            hide_index=True,
+                        )
 
             except Exception as e:
                 st.error(f"❌ Erro ao processar os arquivos: {e}")
+
+
+# ====================================================================================
+# SEÇÃO 7: INTERFACE STREAMLIT (AUTENTICAÇÃO, MENUS E MODOS DE OPERAÇÃO)
+# ====================================================================================
+def _renderizar_tela_login(caminho_logo_tela, senha_mestre):
+    st.markdown(CSS_TELA_LOGIN, unsafe_allow_html=True)
+    _, col_l2, _ = st.columns([1, 1.5, 1])
+    with col_l2:
+        st.markdown("<br><br>", unsafe_allow_html=True)
+        if caminho_logo_tela:
+            st.image(caminho_logo_tela, use_container_width=True)
+        else:
+            st.warning("⚠️ Brasão não encontrado na pasta.")
+        st.markdown("## ⚡ TIME DE INVENTÁRIO // AUTENTICAÇÃO")
+        st.markdown(
+            "Insira a senha de acesso executivo para desbloquear o sistema."
+        )
+        senha_digitada = st.text_input(
+            "Senha de Acesso", type="password", key="input_senha"
+        )
+        if st.button("🔓 Entrar no Sistema", use_container_width=True):
+            if senha_digitada == senha_mestre:
+                st.session_state.autenticado = True
+                st.rerun()
+            else:
+                st.error("❌ Senha incorreta. Acesso negado.")
+
+
+def _renderizar_modo_etiquetas(caminho_logo_tela):
+    st.markdown(
+        "### 🏷️ GERADOR DE ETIQUETAS QR CODE // PADRÃO A4 (14 POR PÁGINA)"
+    )
+    st.markdown(
+        "Gere etiquetas com QR Code (prefixo **KMB**), numeração encorpada e"
+        " brasão oficial prontas para impressão em folha A4."
+    )
+    col_etq1, col_etq2 = st.columns(2)
+    with col_etq1:
+        num_inicio = st.number_input(
+            "Do número:",
+            min_value=1,
+            max_value=99999,
+            value=1,
+            step=1,
+            key="etq_inicio",
+        )
+    with col_etq2:
+        num_fim = st.number_input(
+            "Ao número:",
+            min_value=1,
+            max_value=99999,
+            value=60,
+            step=1,
+            key="etq_fim",
+        )
+    if num_inicio > num_fim:
+        st.error(
+            "❌ O número inicial ('Do número') não pode ser maior que o número"
+            " final ('Ao número')."
+        )
+        return
+
+    total_etiquetas = (num_fim - num_inicio) + 1
+    total_paginas = (total_etiquetas + 13) // 14
+    st.info(
+        f"📊 Serão geradas **{total_etiquetas} etiquetas** distribuídas em"
+        f" **{total_paginas} página(s) A4** (2 colunas × 7 linhas)."
+    )
+    if st.button("⚙️ Gerar PDF de Etiquetas", use_container_width=True):
+        with st.spinner("Gerando etiquetas em alta definição..."):
+            pdf_etiquetas_buf = gerar_pdf_etiquetas_kmb(
+                int(num_inicio), int(num_fim), caminho_logo_tela
+            )
+            st.session_state["pdf_etiquetas_pronto"] = (
+                pdf_etiquetas_buf.getvalue()
+            )
+            st.session_state["pdf_etiquetas_nome"] = (
+                f"Etiquetas_KMB_{int(num_inicio):02d}_a_{int(num_fim):02d}.pdf"
+            )
+    if "pdf_etiquetas_pronto" in st.session_state:
+        st.success(
+            f"✅ Arquivo **{st.session_state['pdf_etiquetas_nome']}** pronto"
+            " para impressão!"
+        )
+        st.download_button(
+            label="📥 Baixar PDF de Etiquetas",
+            data=st.session_state["pdf_etiquetas_pronto"],
+            file_name=st.session_state["pdf_etiquetas_nome"],
+            mime="application/pdf",
+            use_container_width=True,
+        )
+
+
+def _renderizar_modo_conferencia():
+    st.markdown("### 📋 MODO PLANILHA DE CONFERÊNCIA // GERAÇÃO AUTOMATIZADA")
+    st.markdown(
+        "Insira o número da loja e carregue os arquivos abaixo para gerar as"
+        " listas com todas as colunas preservadas em linha única (ordem"
+        " alfabética pela descrição):"
+    )
+    numero_loja_texto = st.text_input(
+        "Número da Loja (ex: 13016 ou 17315)",
+        value="",
+        placeholder="Digite apenas números...",
+        max_chars=5,
+        key="numero_loja_texto_conferencia",
+    )
+    numero_loja_limpo = numero_loja_texto.strip()
+    loja_valida = numero_loja_limpo.isdigit() and int(numero_loja_limpo) >= 1
+    if not loja_valida:
+        if numero_loja_limpo != "":
+            st.warning(
+                "⚠️ Digite um número de loja válido (apenas números, maior que"
+                " zero)."
+            )
+        else:
+            st.info(
+                "ℹ️ Informe o número da loja acima para liberar o envio dos"
+                " arquivos."
+            )
+        return
+
+    numero_loja_ui = int(numero_loja_limpo)
+    col_up1, col_up2 = st.columns(2)
+    with col_up1:
+        arq_loc = st.file_uploader(
+            "1. Arquivo de Itens por Localização (ex: Itens_localizacao.csv)",
+            type=["csv", "xlsx", "xls"],
+            key="up_loc",
+        )
+    with col_up2:
+        arq_est = st.file_uploader(
+            "2. Arquivo de Saldo de Estoque (ex: saldo-estoque.csv)",
+            type=["csv", "xlsx", "xls"],
+            key="up_est",
+        )
+
+    if not (arq_loc and arq_est):
+        return
+
+    df_loc_temp, _ = processar_arquivo_upload(arq_loc.getvalue(), arq_loc.name)
+    df_est_temp, _ = processar_arquivo_upload(arq_est.getvalue(), arq_est.name)
+    if df_loc_temp is None or df_est_temp is None:
+        st.error("❌ Erro ao processar os arquivos.")
+        return
+
+    st.success("✅ Arquivos carregados e validados com sucesso!")
+    st.markdown("---")
+    st.markdown("### 👁️ Pré-visualização na Tela")
+    buf_preview = gerar_planilha_filtrada_kmb(
+        df_loc_temp, df_est_temp, numero_loja_ui, "TODOS"
+    )
+    df_preview_exibir = pd.read_excel(
+        buf_preview, sheet_name=0, skiprows=3, dtype=str
+    ).fillna("")
+    cols_vistas = {}
+    novas_colunas = []
+    for c in df_preview_exibir.columns:
+        c_str = str(c).strip()
+        if "." in c_str and c_str.split(".")[0].isdigit():
+            c_str = c_str.split(".")[0]
+        if c_str in cols_vistas:
+            cols_vistas[c_str] += 1
+            novas_colunas.append(f"{c_str}_{cols_vistas[c_str]}")
+        else:
+            cols_vistas[c_str] = 0
+            novas_colunas.append(c_str)
+    df_preview_exibir.columns = novas_colunas
+    for col in df_preview_exibir.columns:
+        if "Descrição" not in col:
+            df_preview_exibir[col] = df_preview_exibir[col].apply(
+                lambda x: (
+                    x[:-2] if isinstance(x, str) and x.endswith(".0") else x
+                )
+            )
+    st.dataframe(df_preview_exibir, use_container_width=True, height=420)
+    st.download_button(
+        label="📥 Baixar Pré-visualização em Excel (.xlsx)",
+        data=buf_preview,
+        file_name=f"Preview_SaldoLoja_Loja_{numero_loja_ui}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+    )
+
+    st.markdown("---")
+    st.markdown("### 📥 1. Listas de Conferência em Excel (Ordem Alfabética)")
+    c_imp1, c_imp2, c_imp3, c_imp4 = st.columns(4)
+    with c_imp1:
+        st.download_button(
+            "📥 Baixar Excel (Zerados)",
+            data=gerar_planilha_filtrada_kmb(
+                df_loc_temp, df_est_temp, numero_loja_ui, "ZERADOS"
+            ),
+            file_name=f"Excel_Zerados_Loja_{numero_loja_ui}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
+    with c_imp2:
+        st.download_button(
+            "📥 Baixar Excel (Faltas)",
+            data=gerar_planilha_filtrada_kmb(
+                df_loc_temp, df_est_temp, numero_loja_ui, "FALTAS"
+            ),
+            file_name=f"Excel_Faltas_Loja_{numero_loja_ui}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
+    with c_imp3:
+        st.download_button(
+            "📥 Baixar Excel (Sobras)",
+            data=gerar_planilha_filtrada_kmb(
+                df_loc_temp, df_est_temp, numero_loja_ui, "SOBRAS"
+            ),
+            file_name=f"Excel_Sobras_Loja_{numero_loja_ui}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
+    with c_imp4:
+        st.download_button(
+            "📥 Baixar Excel (Sem Saldo)",
+            data=gerar_planilha_filtrada_kmb(
+                df_loc_temp, df_est_temp, numero_loja_ui, "SEM_SALDO"
+            ),
+            file_name=f"Excel_SemSaldo_Loja_{numero_loja_ui}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
+
+    data_atual_str = pd.Timestamp.now().strftime("%d.%m.%Y")
+    st.markdown("---")
+    st.markdown(
+        "### 📄 2. Listas de Conferência em PDF (Títulos Otimizados sem"
+        " Quebras + Brasão)"
+    )
+    c_pdf1, c_pdf2, c_pdf3, c_pdf4 = st.columns(4)
+    with c_pdf1:
+        st.download_button(
+            "📑 Baixar PDF (Zerados)",
+            data=gerar_pdf_conferencia_kmb(
+                df_loc_temp, df_est_temp, numero_loja_ui, "ZERADOS"
+            ),
+            file_name=f"{numero_loja_ui}.{data_atual_str}.zerados.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
+    with c_pdf2:
+        st.download_button(
+            "📑 Baixar PDF (Faltas)",
+            data=gerar_pdf_conferencia_kmb(
+                df_loc_temp, df_est_temp, numero_loja_ui, "FALTAS"
+            ),
+            file_name=f"{numero_loja_ui}.{data_atual_str}.faltas.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
+    with c_pdf3:
+        st.download_button(
+            "📑 Baixar PDF (Sobras)",
+            data=gerar_pdf_conferencia_kmb(
+                df_loc_temp, df_est_temp, numero_loja_ui, "SOBRAS"
+            ),
+            file_name=f"{numero_loja_ui}.{data_atual_str}.sobras.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
+    with c_pdf4:
+        st.download_button(
+            "📑 Baixar PDF (Sem Saldo)",
+            data=gerar_pdf_conferencia_kmb(
+                df_loc_temp, df_est_temp, numero_loja_ui, "SEM_SALDO"
+            ),
+            file_name=f"{numero_loja_ui}.{data_atual_str}.sem_saldo.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
+
+
+def _renderizar_auditoria_inventario_unico(lista_dfs, nomes_arquivos):
+    df_filtrado = lista_dfs[0]
+    num_cols = df_filtrado.select_dtypes(include=["number"]).columns.tolist()
+    all_cols = df_filtrado.columns.tolist()
+    resumo_unico = calcular_metricas_gerenciais(
+        tuple(lista_dfs), tuple(nomes_arquivos)
+    )[0]
+
+    st.markdown("### 📌 ETAPA 1: Indicadores Executivos & Parecer Técnico")
+    st.markdown("<br>", unsafe_allow_html=True)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown(
+            formatar_kpi_html(
+                "Total SKUs Auditados",
+                (
+                    f"{resumo_unico['total_skus']:,} (Pré:"
+                    f" {resumo_unico['skus_pre_inventario']:,})"
+                ),
+                (
+                    f"SKUs Pré: {resumo_unico['skus_pre_inventario']:,} | Pré:"
+                    f" {resumo_unico['qtd_antes']:,.0f} un | Pós:"
+                    f" {resumo_unico['qtd_pos']:,.0f} un"
+                ),
+                eh_positivo=True,
+            ),
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            formatar_kpi_html(
+                "Produtos com Falta (Negativos)",
+                (
+                    f"{resumo_unico['skus_falta']:,} SKUs"
+                    f" ({resumo_unico['perc_falta_itens']:.2f}%)"
+                ),
+                (
+                    f"Vol: -{resumo_unico['vol_falta']:,.0f} un | R$"
+                    f" {resumo_unico['val_falta']:,.2f}"
+                ),
+                eh_negativo=True,
+            ),
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            formatar_kpi_html(
+                "Volume Físico Total de Divergências (Sobra + Falta)",
+                (
+                    f"{resumo_unico['vol_div_total']:,.0f} unidades"
+                    f" ({resumo_unico['perc_vol_div']:.2f}%)"
+                ),
+                f"R$ {resumo_unico['val_div_absoluto']:,.2f}",
+                eh_negativo=True,
+            ),
+            unsafe_allow_html=True,
+        )
+    with c2:
+        st.markdown(
+            formatar_kpi_html(
+                "Produtos com Sobra (Positivos)",
+                (
+                    f"{resumo_unico['skus_sobra']:,} SKUs"
+                    f" ({resumo_unico['perc_sobra_itens']:.2f}%)"
+                ),
+                (
+                    f"Vol: +{resumo_unico['vol_sobra']:,.0f} un | R$"
+                    f" +{resumo_unico['val_sobra']:,.2f}"
+                ),
+                eh_negativo=True,
+            ),
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            formatar_kpi_html(
+                "Total Falta + Sobra (SKUs)",
+                (
+                    f"{resumo_unico['total_div']:,} SKUs"
+                    f" ({resumo_unico['perc_divergencia']:.2f}%)"
+                ),
+                "Total de Produtos Divergentes",
+                eh_negativo=True,
+            ),
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            formatar_kpi_html(
+                "Acuracidade Volumétrica / Financeira",
+                (
+                    f"Vol: {resumo_unico['acuracia_vol']:.2f}% | Fin:"
+                    f" {resumo_unico['acuracia_fin']:.2f}%"
+                ),
+                "Meta Corporativa 97%",
+                eh_negativo=(resumo_unico["acuracia_vol"] < 97),
+                eh_positivo=(resumo_unico["acuracia_vol"] >= 97),
+            ),
+            unsafe_allow_html=True,
+        )
+
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("##### 💰 Balanço Patrimonial & Impacto Geral")
+    col_kpi1, col_kpi2 = st.columns(2)
+    with col_kpi1:
+        st.markdown(
+            formatar_kpi_html(
+                "Estoque Antes (Sistema / Teórico)",
+                f"R$ {resumo_unico['soma_antes']:,.2f}",
+                f"Qtd Pré: {resumo_unico['qtd_antes']:,.0f} un",
+                eh_positivo=True,
+            ),
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            formatar_kpi_html(
+                "Impacto Geral",
+                f"{resumo_unico['impacto_sobre_antes_pct']:.2f}%",
+                (
+                    "Ajuste Líquido: R$"
+                    f" {resumo_unico['val_ajuste_liquido']:,.2f}"
+                ),
+                eh_negativo=(resumo_unico["impacto_sobre_antes_pct"] < 0),
+                eh_positivo=(resumo_unico["impacto_sobre_antes_pct"] >= 0),
+            ),
+            unsafe_allow_html=True,
+        )
+    with col_kpi2:
+        st.markdown(
+            formatar_kpi_html(
+                "Estoque Depois (Físico Auditado)",
+                f"R$ {resumo_unico['soma_depois']:,.2f}",
+                f"Qtd Pós: {resumo_unico['qtd_pos']:,.0f} un",
+                eh_positivo=True,
+            ),
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            formatar_kpi_html(
+                "Divergência / Ajuste Líquido",
+                f"R$ {resumo_unico['val_ajuste_liquido']:,.2f}",
+                "Variação Apurada",
+                eh_negativo=(resumo_unico["val_ajuste_liquido"] < 0),
+                eh_positivo=(resumo_unico["val_ajuste_liquido"] >= 0),
+            ),
+            unsafe_allow_html=True,
+        )
+
+    buf_pdf_indicadores = gerar_pdf_indicadores_tela(
+        resumo_unico, nomes_arquivos[0]
+    )
+    st.download_button(
+        label="📑 Baixar Relatório de Indicadores em PDF",
+        data=buf_pdf_indicadores,
+        file_name=(
+            f"Relatorio_Indicadores_{nomes_arquivos[0].rsplit('.', 1)[0]}.pdf"
+        ),
+        mime="application/pdf",
+        use_container_width=True,
+    )
+    st.markdown("---")
+
+    with st.expander(
+        "🎯 ETAPA 2: Concentração Financeira & Curva ABC (Pareto 80/20)",
+        expanded=True,
+    ):
+        if len(num_cols) >= 1 and len(all_cols) > 0:
+            col_sel1, col_sel2, col_sel3 = st.columns(3)
+            with col_sel1:
+                coluna_categoria_escolhida = st.selectbox(
+                    "Dimensão (Eixo X):",
+                    options=all_cols,
+                    index=(
+                        all_cols.index("Descrição do Produto")
+                        if "Descrição do Produto" in all_cols
+                        else 0
+                    ),
+                    key="abc_eixo_x",
+                )
+            with col_sel2:
+                idx_padrao_y = identificar_coluna_ideal(
+                    num_cols, ["valor de estoque", "valor", "saldo"]
+                )
+                eixo_y_escolhido = st.selectbox(
+                    "Métrica Principal (Eixo Y):",
+                    options=num_cols,
+                    index=idx_padrao_y if idx_padrao_y < len(num_cols) else 0,
+                    key="abc_eixo_y",
+                )
+            with col_sel3:
+                filtro_classe_abc = st.selectbox(
+                    "Filtro Curva ABC:",
+                    options=[
+                        "Todas as Classes (Geral)",
+                        "Classe A (80%)",
+                        "Classe B (95%)",
+                        "Classe C (100%)",
+                    ],
+                    index=0,
+                    key="abc_filtro_classe",
+                )
+            df_abc = df_filtrado.sort_values(
+                by=eixo_y_escolhido, ascending=False
+            ).copy()
+            df_abc["Soma_Acumulada"] = df_abc[eixo_y_escolhido].cumsum()
+            soma_total = df_abc[eixo_y_escolhido].sum()
+            if soma_total > 0:
+                df_abc["%_Acumulado"] = (
+                    df_abc["Soma_Acumulada"] / soma_total
+                ) * 100
+                df_abc["Classe_ABC"] = df_abc["%_Acumulado"].apply(
+                    lambda p: (
+                        "Classe A (80%)"
+                        if p <= 80
+                        else ("Classe B (95%)" if p <= 95 else "Classe C (100%)")
+                    )
+                )
+                if filtro_classe_abc != "Todas as Classes (Geral)":
+                    df_abc_filtrado = df_abc[
+                        df_abc["Classe_ABC"] == filtro_classe_abc
+                    ].copy()
+                else:
+                    df_abc_filtrado = df_abc.copy()
+                df_plot = df_abc_filtrado.head(50).copy()
+                if not df_plot.empty:
+                    fig_abc = go.Figure()
+                    fig_abc.add_trace(
+                        go.Bar(
+                            x=df_plot[coluna_categoria_escolhida],
+                            y=df_plot[eixo_y_escolhido],
+                            name=eixo_y_escolhido,
+                            marker=dict(
+                                color=df_plot[eixo_y_escolhido],
+                                colorscale=[
+                                    [0, "#1e3a8a"],
+                                    [0.5, "#3b82f6"],
+                                    [1, "#00f2fe"],
+                                ],
+                            ),
+                        )
+                    )
+                    fig_abc.add_trace(
+                        go.Scatter(
+                            x=df_plot[coluna_categoria_escolhida],
+                            y=df_plot["%_Acumulado"],
+                            name="% Acumulado (Pareto)",
+                            mode="lines+markers",
+                            yaxis="y2",
+                            line=dict(color="#f59e0b", width=3),
+                        )
+                    )
+                    fig_abc.update_layout(
+                        template="plotly_dark",
+                        paper_bgcolor="rgba(11, 15, 25, 0.9)",
+                        plot_bgcolor="rgba(11, 15, 25, 0.9)",
+                        height=480,
+                        yaxis=dict(title=eixo_y_escolhido),
+                        yaxis2=dict(
+                            title="% Acumulado",
+                            overlaying="y",
+                            side="right",
+                            range=[0, 105],
+                            showgrid=False,
+                        ),
+                    )
+                    st.plotly_chart(fig_abc, use_container_width=True)
+
+    with st.expander(
+        "🚨 ETAPA 3: Matriz de Criticidade & Discrepância Financeira",
+        expanded=False,
+    ):
+        if len(num_cols) >= 2:
+            col_nome_prod = (
+                "Descrição do Produto"
+                if "Descrição do Produto" in df_filtrado.columns
+                else all_cols[0]
+            )
+            idx_val_div = identificar_coluna_ideal(
+                num_cols, ["valor de ajuste", "ajuste", "valor", "divergencia"]
+            )
+            col_val_div = (
+                num_cols[idx_val_div]
+                if idx_val_div < len(num_cols)
+                else num_cols[0]
+            )
+            df_critico = df_filtrado.copy()
+            df_critico["Impacto_Absoluto"] = df_critico[col_val_div].abs()
+            df_critico = df_critico.sort_values(
+                by="Impacto_Absoluto", ascending=False
+            ).head(50)
+            if not df_critico.empty:
+                fig_critico = px.bar(
+                    df_critico,
+                    x=col_nome_prod,
+                    y=col_val_div,
+                    title="Top 50 Maiores Desvios Financeiros (R$)",
+                    template="plotly_dark",
+                    color=col_val_div,
+                    color_continuous_scale=["#ef4444", "#f59e0b", "#3b82f6"],
+                )
+                fig_critico.update_layout(
+                    paper_bgcolor="rgba(11, 15, 25, 0.9)",
+                    plot_bgcolor="rgba(11, 15, 25, 0.9)",
+                    height=480,
+                )
+                st.plotly_chart(fig_critico, use_container_width=True)
+
+    with st.expander(
+        "🛡️ ETAPA 4: Matriz de Risco & Acurácia Ponderada por Impacto",
+        expanded=False,
+    ):
+        if len(num_cols) >= 2 and len(all_cols) > 0:
+            df_risco = df_filtrado.copy()
+            col_val_aju_etapa4 = _obter_col_valor_ajuste(df_risco, num_cols)
+            df_risco["Categoria_Prod"] = (
+                df_risco["Descrição do Produto"]
+                .astype(str)
+                .str.split()
+                .str[0]
+            )
+            df_agrupado_val = (
+                df_risco.groupby("Categoria_Prod")[col_val_aju_etapa4]
+                .sum()
+                .reset_index()
+                .sort_values(by=col_val_aju_etapa4, ascending=True)
+                .head(15)
+            )
+            fig_risco = px.bar(
+                df_agrupado_val,
+                x="Categoria_Prod",
+                y=col_val_aju_etapa4,
+                title="Balanço Líquido de Divergências por Categoria (R$)",
+                template="plotly_dark",
+                color=col_val_aju_etapa4,
+                color_continuous_scale=["#ef4444", "#3b82f6", "#10b981"],
+            )
+            fig_risco.update_layout(
+                paper_bgcolor="rgba(11, 15, 25, 0.9)",
+                plot_bgcolor="rgba(11, 15, 25, 0.9)",
+                height=420,
+            )
+            st.plotly_chart(fig_risco, use_container_width=True)
+
+    with st.expander(
+        "⚡ ETAPA 5: CENTRO DE COMANDO C-LEVEL (PRESCRITIVO & OPERACIONAL)",
+        expanded=True,
+    ):
+        tab_e5_1, tab_e5_2, tab_e5_3, tab_e5_4 = st.tabs([
+            "🔍 1. Matriz Causa Raiz",
+            "📈 2. Quadrante 4D",
+            "🎯 3. Simulador Meta 97%",
+            "📋 4. Plano de Ação Prioritário",
+        ])
+        col_val_aju_e5 = _obter_col_valor_ajuste(df_filtrado, num_cols)
+        col_ajuste_e5 = "Ajuste"
+        df_causa = df_filtrado.copy()
+
+        def classificar_causa(row):
+            aj = row.get(col_ajuste_e5, 0)
+            val = abs(row.get(col_val_aju_e5, 0))
+            saldo_sis = row.get("Saldo em Estoque", 1)
+            if aj < 0 and val > 200:
+                return "🚨 Furto / Extravio Crítico (Alto Valor)"
+            elif aj == 0 and saldo_sis == 0:
+                return "👻 Estoque Fantasma / Zumbi"
+            elif abs(aj) in [6, 12, 24]:
+                return "📦 Erro de Recebimento / Caixa Fechada"
+            elif aj != 0:
+                return "🔄 Divergência Operacional / Quebra Padrão"
+            else:
+                return "✅ Conforme"
+
+        df_causa["Perfil_Causa"] = df_causa.apply(classificar_causa, axis=1)
+        with tab_e5_1:
+            resumo_causas = (
+                df_causa.groupby("Perfil_Causa")
+                .agg(
+                    SKUs=("Código do Produto", "count"),
+                    Impacto_Financeiro=(col_val_aju_e5, "sum"),
+                )
+                .reset_index()
+            )
+            st.dataframe(
+                resumo_causas.style.format(
+                    {"SKUs": "{:,}", "Impacto_Financeiro": "R$ {:,.2f}"}
+                ),
+                use_container_width=True,
+            )
+        with tab_e5_2:
+            df_scatter = df_causa[df_causa[col_ajuste_e5] != 0].copy()
+            df_scatter["Tamanho_Bolha"] = (
+                df_scatter[col_val_aju_e5].abs().clip(lower=1)
+            )
+            fig_4d = px.scatter(
+                df_scatter,
+                x="Saldo em Estoque",
+                y=col_val_aju_e5,
+                size="Tamanho_Bolha",
+                color="Perfil_Causa",
+                hover_name="Descrição do Produto",
+                template="plotly_dark",
+                height=450,
+            )
+            st.plotly_chart(fig_4d, use_container_width=True)
+        with tab_e5_3:
+            c_sim1, c_sim2 = st.columns(2)
+            with c_sim1:
+                st.metric(
+                    "Acurácia Volumétrica Atual",
+                    f"{resumo_unico['acuracia_vol']:.2f}%",
+                )
+            with c_sim2:
+                perc_recup = st.slider(
+                    "Simular % de Recuperação de Faltas",
+                    0,
+                    100,
+                    30,
+                    5,
+                    key="slider_meta_e5",
+                )
+            quebras_totais = abs(
+                df_causa[df_causa[col_ajuste_e5] < 0][col_val_aju_e5].sum()
+            )
+            st.success(
+                "💰 Ganho de Caixa: R$"
+                f" {quebras_totais * (perc_recup / 100.0):,.2f}"
+            )
+        with tab_e5_4:
+            df_plano = (
+                df_causa[df_causa[col_ajuste_e5] < 0]
+                .sort_values(by=col_val_aju_e5, ascending=True)
+                .head(15)
+                .copy()
+            )
+            if not df_plano.empty:
+                st.dataframe(
+                    df_plano[[
+                        "Código do Produto",
+                        "Descrição do Produto",
+                        "Saldo em Estoque",
+                        col_ajuste_e5,
+                        col_val_aju_e5,
+                        "Perfil_Causa",
+                    ]].style.format({col_val_aju_e5: "R$ {:,.2f}"}),
+                    use_container_width=True,
+                )
+
+
+def _renderizar_auditoria_multi_inventario(lista_dfs, nomes_arquivos):
+    st.markdown("## ⚡ AUDITORIA COMPARATIVA MULTI-INVENTÁRIO C-LEVEL")
+    resumos = calcular_metricas_gerenciais(
+        tuple(lista_dfs), tuple(nomes_arquivos)
+    )
+    col_cards = st.columns(len(lista_dfs))
+    for idx, r in enumerate(resumos):
+        with col_cards[idx]:
+            with st.container(border=True):
+                st.markdown(f"#### 📄 {r['nome']}")
+                for html_card in [
+                    formatar_kpi_html(
+                        "Total SKUs Auditados",
+                        (
+                            f"{r['total_skus']:,} (Pré:"
+                            f" {r['skus_pre_inventario']:,})"
+                        ),
+                        (
+                            f"SKUs Pré: {r['skus_pre_inventario']:,} | Pré:"
+                            f" {r['qtd_antes']:,.0f} un | Pós:"
+                            f" {r['qtd_pos']:,.0f} un"
+                        ),
+                        eh_positivo=True,
+                    ),
+                    formatar_kpi_html(
+                        "Produtos com Falta (Negativos)",
+                        (
+                            f"{r['skus_falta']:,} SKUs"
+                            f" ({r['perc_falta_itens']:.2f}%)"
+                        ),
+                        (
+                            f"Vol: -{r['vol_falta']:,.0f} un | R$"
+                            f" {r['val_falta']:,.2f}"
+                        ),
+                        eh_negativo=True,
+                    ),
+                    formatar_kpi_html(
+                        "Produtos com Sobra (Positivos)",
+                        (
+                            f"{r['skus_sobra']:,} SKUs"
+                            f" ({r['perc_sobra_itens']:.2f}%)"
+                        ),
+                        (
+                            f"Vol: +{r['vol_sobra']:,.0f} un | R$"
+                            f" +{r['val_sobra']:,.2f}"
+                        ),
+                        eh_negativo=True,
+                    ),
+                    formatar_kpi_html(
+                        "Total Falta + Sobra (SKUs)",
+                        (
+                            f"{r['total_div']:,} SKUs"
+                            f" ({r['perc_divergencia']:.2f}%)"
+                        ),
+                        "Total de Produtos Divergentes",
+                        eh_negativo=True,
+                    ),
+                    formatar_kpi_html(
+                        "Volume Físico Total Divergências (Sobra + Falta)",
+                        (
+                            f"{r['vol_div_total']:,.0f} unidades"
+                            f" ({r['perc_vol_div']:.2f}%)"
+                        ),
+                        f"R$ {r['val_div_absoluto']:,.2f}",
+                        eh_negativo=True,
+                    ),
+                    formatar_kpi_html(
+                        "Acuracidade Volumétrica / Financeira",
+                        (
+                            f"Vol: {r['acuracia_vol']:.2f}% | Fin:"
+                            f" {r['acuracia_fin']:.2f}%"
+                        ),
+                        "Meta Corporativa 97%",
+                        eh_negativo=(r["acuracia_vol"] < 97),
+                        eh_positivo=(r["acuracia_vol"] >= 97),
+                    ),
+                ]:
+                    st.markdown(html_card, unsafe_allow_html=True)
+
+                st.markdown("##### 💰 Balanço Patrimonial")
+                for html_bal in [
+                    formatar_kpi_html(
+                        "Estoque Antes (Sistema / Teórico)",
+                        f"R$ {r['soma_antes']:,.2f}",
+                        f"Qtd Pré: {r['qtd_antes']:,.0f} un",
+                        eh_positivo=True,
+                    ),
+                    formatar_kpi_html(
+                        "Estoque Depois (Físico Auditado)",
+                        f"R$ {r['soma_depois']:,.2f}",
+                        f"Qtd Pós: {r['qtd_pos']:,.0f} un",
+                        eh_positivo=True,
+                    ),
+                    formatar_kpi_html(
+                        "Impacto Geral",
+                        f"{r['impacto_sobre_antes_pct']:.2f}%",
+                        (
+                            "Ajuste Líquido: R$"
+                            f" {r['val_ajuste_liquido']:,.2f}"
+                        ),
+                        eh_negativo=(r["impacto_sobre_antes_pct"] < 0),
+                        eh_positivo=(r["impacto_sobre_antes_pct"] >= 0),
+                    ),
+                    formatar_kpi_html(
+                        "Divergência / Ajuste Líquido",
+                        f"R$ {r['val_ajuste_liquido']:,.2f}",
+                        "Variação Apurada",
+                        eh_negativo=(r["val_ajuste_liquido"] < 0),
+                        eh_positivo=(r["val_ajuste_liquido"] >= 0),
+                    ),
+                ]:
+                    st.markdown(html_bal, unsafe_allow_html=True)
+
+    st.markdown("---")
+    st.subheader("📊 Gráficos Consolidados")
+    df_resumo_geral = pd.DataFrame([
+        {
+            "Ficheiro": r["nome"],
+            "Estoque Antes": r["soma_antes"],
+            "Estoque Depois": r["soma_depois"],
+            "Ajuste Líquido": r["val_ajuste_liquido"],
+            "Impacto Geral (%)": r["impacto_sobre_antes_pct"],
+            "Total SKUs": r["total_skus"],
+            "Faltas (SKUs)": r["skus_falta"],
+            "Sobras (SKUs)": r["skus_sobra"],
+        }
+        for r in resumos
+    ])
+    gc1, gc2 = st.columns(2)
+    with gc1:
+        fig_val = px.bar(
+            df_resumo_geral,
+            x="Ficheiro",
+            y=["Estoque Antes", "Estoque Depois"],
+            barmode="group",
+            template="plotly_dark",
+            title="Comparativo Valor Estoque (Antes vs Depois)",
+        )
+        st.plotly_chart(fig_val, use_container_width=True)
+    with gc2:
+        fig_aj = px.bar(
+            df_resumo_geral,
+            x="Ficheiro",
+            y="Impacto Geral (%)",
+            template="plotly_dark",
+            title="Impacto Geral em Percentual",
+        )
+        st.plotly_chart(fig_aj, use_container_width=True)
+
+    st.markdown("---")
+    st.subheader("📥 Central de Relatórios Executivos C-Level")
+    col_e1, col_e2, col_e3, col_e4 = st.columns(4)
+    with col_e1:
+        st.download_button(
+            "📊 Excel Gerencial",
+            data=gerar_excel_gerencial_avancado(lista_dfs, nomes_arquivos),
+            file_name="Relatorio_GrupoKMB.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+    with col_e2:
+        st.download_button(
+            "📄 Word Gerencial",
+            data=gerar_docx_gerencial_avancado(lista_dfs, nomes_arquivos),
+            file_name="Relatorio_GrupoKMB.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+    with col_e3:
+        st.download_button(
+            "📑 PDF Gerencial",
+            data=gerar_pdf_gerencial_avancado(lista_dfs, nomes_arquivos),
+            file_name="Relatorio_GrupoKMB.pdf",
+            mime="application/pdf",
+        )
+    with col_e4:
+        st.download_button(
+            "📊 Apresentação PPTX",
+            data=gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos),
+            file_name="Apresentacao_GrupoKMB.pptx",
+            mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        )
 
 
 def main():
     st.set_page_config(
         page_title="GRUPO KMB // TIME DE INVENTÁRIO", page_icon="⚡", layout="wide"
     )
-    SENHA_MESTRE = st.secrets.get("SENHA_MESTRE", "novacore2026")
+    senha_mestre = st.secrets.get("SENHA_MESTRE", "novacore2026")
     if "autenticado" not in st.session_state:
         st.session_state.autenticado = False
-    caminho_logo_tela = (
-        "brasao_sem_fundo.png"
-        if os.path.exists("brasao_sem_fundo.png")
-        else ("1000352084.jpg" if os.path.exists("1000352084.jpg") else None)
-    )
+
+    caminho_logo_tela = obter_caminho_brasao()
     if not st.session_state.autenticado:
-        st.markdown(
-            """
-            <style>
-            .stApp { background-color: #0b0f19; color: #f3f4f6; font-family: 'Inter', 'Segoe UI', monospace; }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
-        col_l1, col_l2, col_l3 = st.columns([1, 1.5, 1])
-        with col_l2:
-            st.markdown("<br><br>", unsafe_allow_html=True)
-            if caminho_logo_tela:
-                st.image(caminho_logo_tela, use_container_width=True)
-            else:
-                st.warning("⚠️ Brasão não encontrado na pasta.")
-            st.markdown("## ⚡ TIME DE INVENTÁRIO // AUTENTICAÇÃO")
-            st.markdown(
-                "Insira a senha de acesso executivo para desbloquear o sistema."
-            )
-            senha_digitada = st.text_input(
-                "Senha de Acesso", type="password", key="input_senha"
-            )
-            if st.button("🔓 Entrar no Sistema", use_container_width=True):
-                if senha_digitada == SENHA_MESTRE:
-                    st.session_state.autenticado = True
-                    st.rerun()
-                else:
-                    st.error("❌ Senha incorreta. Acesso negado.")
+        _renderizar_tela_login(caminho_logo_tela, senha_mestre)
         return
-    st.markdown(
-        """
-        <style>
-        .stApp { background-color: #0b0f19; color: #f3f4f6; font-family: 'Inter', 'Segoe UI', monospace; }
-        .main-header { padding: 0px 0; border-bottom: 1px solid #1f293d; margin-bottom: 20px; }
-        .jarvis-title {
-            font-size: 1.7rem; font-weight: 800; letter-spacing: 1.5px;
-            background: linear-gradient(90deg, #00f2fe 0%, #3b82f6 100%);
-            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+
+    st.markdown(CSS_TELA_PRINCIPAL, unsafe_allow_html=True)
     with st.sidebar:
         if caminho_logo_tela:
             st.image(caminho_logo_tela, use_container_width=True)
@@ -2755,6 +3581,7 @@ def main():
         if st.button("🔒 Encerrar Sessão (Sair)", use_container_width=True):
             st.session_state.autenticado = False
             st.rerun()
+
     st.markdown(
         """
         <div class="main-header">
@@ -2764,260 +3591,17 @@ def main():
         """,
         unsafe_allow_html=True,
     )
+
     if modo_operacao == "Relatório de Inventário":
         renderizar_bloco_4_justificar()
         return
     if modo_operacao == "Gerador de Etiquetas QR Code":
-        st.markdown(
-            "### 🏷️ GERADOR DE ETIQUETAS QR CODE // PADRÃO A4 (14 POR PÁGINA)"
-        )
-        st.markdown(
-            "Gere etiquetas com QR Code (prefixo **KMB**), numeração encorpada e"
-            " brasão oficial prontas para impressão em folha A4."
-        )
-        col_etq1, col_etq2 = st.columns(2)
-        with col_etq1:
-            num_inicio = st.number_input(
-                "Do número:",
-                min_value=1,
-                max_value=99999,
-                value=1,
-                step=1,
-                key="etq_inicio",
-            )
-        with col_etq2:
-            num_fim = st.number_input(
-                "Ao número:",
-                min_value=1,
-                max_value=99999,
-                value=60,
-                step=1,
-                key="etq_fim",
-            )
-        if num_inicio > num_fim:
-            st.error(
-                "❌ O número inicial ('Do número') não pode ser maior que o número"
-                " final ('Ao número')."
-            )
-        else:
-            total_etiquetas = (num_fim - num_inicio) + 1
-            total_paginas = (total_etiquetas + 13) // 14
-            st.info(
-                f"📊 Serão geradas **{total_etiquetas} etiquetas** distribuídas em"
-                f" **{total_paginas} página(s) A4** (2 colunas × 7 linhas)."
-            )
-            if st.button("⚙️ Gerar PDF de Etiquetas", use_container_width=True):
-                with st.spinner("Gerando etiquetas em alta definição..."):
-                    pdf_etiquetas_buf = gerar_pdf_etiquetas_kmb(
-                        int(num_inicio), int(num_fim), caminho_logo_tela
-                    )
-                    st.session_state["pdf_etiquetas_pronto"] = (
-                        pdf_etiquetas_buf.getvalue()
-                    )
-                    st.session_state["pdf_etiquetas_nome"] = (
-                        f"Etiquetas_KMB_{int(num_inicio):02d}_a_{int(num_fim):02d}.pdf"
-                    )
-            if "pdf_etiquetas_pronto" in st.session_state:
-                st.success(
-                    f"✅ Arquivo **{st.session_state['pdf_etiquetas_nome']}** pronto"
-                    " para impressão!"
-                )
-                st.download_button(
-                    label="📥 Baixar PDF de Etiquetas",
-                    data=st.session_state["pdf_etiquetas_pronto"],
-                    file_name=st.session_state["pdf_etiquetas_nome"],
-                    mime="application/pdf",
-                    use_container_width=True,
-                )
+        _renderizar_modo_etiquetas(caminho_logo_tela)
         return
     if modo_operacao == "Modo Planilha de Conferência":
-        st.markdown("### 📋 MODO PLANILHA DE CONFERÊNCIA // GERAÇÃO AUTOMATIZADA")
-        st.markdown(
-            "Insira o número da loja e carregue os arquivos abaixo para gerar as"
-            " listas com todas as colunas preservadas em linha única (ordem"
-            " alfabética pela descrição):"
-        )
-        numero_loja_texto = st.text_input(
-            "Número da Loja (ex: 13016 ou 17315)",
-            value="",
-            placeholder="Digite apenas números...",
-            max_chars=5,
-            key="numero_loja_texto_conferencia",
-        )
-        numero_loja_limpo = numero_loja_texto.strip()
-        loja_valida = numero_loja_limpo.isdigit() and int(numero_loja_limpo) >= 1
-        if not loja_valida:
-            if numero_loja_limpo != "":
-                st.warning(
-                    "⚠️ Digite um número de loja válido (apenas números, maior que"
-                    " zero)."
-                )
-            else:
-                st.info(
-                    "ℹ️ Informe o número da loja acima para liberar o envio dos"
-                    " arquivos."
-                )
-            return
-        numero_loja_ui = int(numero_loja_limpo)
-        col_up1, col_up2 = st.columns(2)
-        with col_up1:
-            arq_loc = st.file_uploader(
-                "1. Arquivo de Itens por Localização (ex: Itens_localizacao.csv)",
-                type=["csv", "xlsx", "xls"],
-                key="up_loc",
-            )
-        with col_up2:
-            arq_est = st.file_uploader(
-                "2. Arquivo de Saldo de Estoque (ex: saldo-estoque.csv)",
-                type=["csv", "xlsx", "xls"],
-                key="up_est",
-            )
-        if arq_loc and arq_est:
-            df_loc_temp, msg1 = processar_arquivo_upload(
-                arq_loc.getvalue(), arq_loc.name
-            )
-            df_est_temp, msg2 = processar_arquivo_upload(
-                arq_est.getvalue(), arq_est.name
-            )
-            if df_loc_temp is not None and df_est_temp is not None:
-                st.success("✅ Arquivos carregados e validados com sucesso!")
-                st.markdown("---")
-                st.markdown("### 👁️ Pré-visualização na Tela")
-                buf_preview = gerar_planilha_filtrada_kmb(
-                    df_loc_temp, df_est_temp, numero_loja_ui, "TODOS"
-                )
-                df_preview_exibir = pd.read_excel(
-                    buf_preview, sheet_name=0, skiprows=3, dtype=str
-                ).fillna("")
-                cols_vistas = {}
-                novas_colunas = []
-                for c in df_preview_exibir.columns:
-                    c_str = str(c).strip()
-                    if "." in c_str and c_str.split(".")[0].isdigit():
-                        c_str = c_str.split(".")[0]
-                    if c_str in cols_vistas:
-                        cols_vistas[c_str] += 1
-                        novas_colunas.append(f"{c_str}_{cols_vistas[c_str]}")
-                    else:
-                        cols_vistas[c_str] = 0
-                        novas_colunas.append(c_str)
-                df_preview_exibir.columns = novas_colunas
-                for col in df_preview_exibir.columns:
-                    if "Descrição" not in col:
-                        df_preview_exibir[col] = df_preview_exibir[col].apply(
-                            lambda x: x[:-2] if isinstance(x, str) and x.endswith(".0") else x
-                        )
-                st.dataframe(df_preview_exibir, use_container_width=True, height=420)
-                st.download_button(
-                    label="📥 Baixar Pré-visualização em Excel (.xlsx)",
-                    data=buf_preview,
-                    file_name=f"Preview_SaldoLoja_Loja_{numero_loja_ui}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    use_container_width=True,
-                )
-                st.markdown("---")
-                st.markdown(
-                    "### 📥 1. Listas de Conferência em Excel (Ordem Alfabética)"
-                )
-                c_imp1, c_imp2, c_imp3, c_imp4 = st.columns(4)
-                with c_imp1:
-                    buf_zerados = gerar_planilha_filtrada_kmb(
-                        df_loc_temp, df_est_temp, numero_loja_ui, "ZERADOS"
-                    )
-                    st.download_button(
-                        "📥 Baixar Excel (Zerados)",
-                        data=buf_zerados,
-                        file_name=f"Excel_Zerados_Loja_{numero_loja_ui}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True,
-                    )
-                with c_imp2:
-                    buf_faltas = gerar_planilha_filtrada_kmb(
-                        df_loc_temp, df_est_temp, numero_loja_ui, "FALTAS"
-                    )
-                    st.download_button(
-                        "📥 Baixar Excel (Faltas)",
-                        data=buf_faltas,
-                        file_name=f"Excel_Faltas_Loja_{numero_loja_ui}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True,
-                    )
-                with c_imp3:
-                    buf_sobras = gerar_planilha_filtrada_kmb(
-                        df_loc_temp, df_est_temp, numero_loja_ui, "SOBRAS"
-                    )
-                    st.download_button(
-                        "📥 Baixar Excel (Sobras)",
-                        data=buf_sobras,
-                        file_name=f"Excel_Sobras_Loja_{numero_loja_ui}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True,
-                    )
-                with c_imp4:
-                    buf_sem_saldo = gerar_planilha_filtrada_kmb(
-                        df_loc_temp, df_est_temp, numero_loja_ui, "SEM_SALDO"
-                    )
-                    st.download_button(
-                        "📥 Baixar Excel (Sem Saldo)",
-                        data=buf_sem_saldo,
-                        file_name=f"Excel_SemSaldo_Loja_{numero_loja_ui}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True,
-                    )
-                data_atual_str = pd.Timestamp.now().strftime("%d.%m.%Y")
-                st.markdown("---")
-                st.markdown(
-                    "### 📄 2. Listas de Conferência em PDF (Títulos Otimizados sem"
-                    " Quebras + Brasão)"
-                )
-                c_pdf1, c_pdf2, c_pdf3, c_pdf4 = st.columns(4)
-                with c_pdf1:
-                    pdf_zerados = gerar_pdf_conferencia_kmb(
-                        df_loc_temp, df_est_temp, numero_loja_ui, "ZERADOS"
-                    )
-                    st.download_button(
-                        "📑 Baixar PDF (Zerados)",
-                        data=pdf_zerados,
-                        file_name=f"{numero_loja_ui}.{data_atual_str}.zerados.pdf",
-                        mime="application/pdf",
-                        use_container_width=True,
-                    )
-                with c_pdf2:
-                    pdf_faltas = gerar_pdf_conferencia_kmb(
-                        df_loc_temp, df_est_temp, numero_loja_ui, "FALTAS"
-                    )
-                    st.download_button(
-                        "📑 Baixar PDF (Faltas)",
-                        data=pdf_faltas,
-                        file_name=f"{numero_loja_ui}.{data_atual_str}.faltas.pdf",
-                        mime="application/pdf",
-                        use_container_width=True,
-                    )
-                with c_pdf3:
-                    pdf_sobras = gerar_pdf_conferencia_kmb(
-                        df_loc_temp, df_est_temp, numero_loja_ui, "SOBRAS"
-                    )
-                    st.download_button(
-                        "📑 Baixar PDF (Sobras)",
-                        data=pdf_sobras,
-                        file_name=f"{numero_loja_ui}.{data_atual_str}.sobras.pdf",
-                        mime="application/pdf",
-                        use_container_width=True,
-                    )
-                with c_pdf4:
-                    pdf_sem_saldo = gerar_pdf_conferencia_kmb(
-                        df_loc_temp, df_est_temp, numero_loja_ui, "SEM_SALDO"
-                    )
-                    st.download_button(
-                        "📑 Baixar PDF (Sem Saldo)",
-                        data=pdf_sem_saldo,
-                        file_name=f"{numero_loja_ui}.{data_atual_str}.sem_saldo.pdf",
-                        mime="application/pdf",
-                        use_container_width=True,
-                    )
-            else:
-                st.error("❌ Erro ao processar os arquivos.")
+        _renderizar_modo_conferencia()
         return
+
     arquivos_submetidos = st.file_uploader(
         "Carregue o arquivo oficial de inventário (ex: 13372.07.11.2026.csv) ou"
         " múltiplos arquivos",
@@ -3028,664 +3612,19 @@ def main():
         lista_dfs = []
         nomes_arquivos = []
         for arq in arquivos_submetidos:
-            df_temp, msg = processar_arquivo_upload(arq.getvalue(), arq.name)
+            df_temp, _ = processar_arquivo_upload(arq.getvalue(), arq.name)
             if df_temp is not None:
                 lista_dfs.append(df_temp)
                 nomes_arquivos.append(arq.name)
         if lista_dfs:
             if len(lista_dfs) == 1:
-                df_filtrado = lista_dfs[0]
-                num_cols = df_filtrado.select_dtypes(include=["number"]).columns.tolist()
-                cat_cols = df_filtrado.select_dtypes(include=["object"]).columns.tolist()
-                all_cols = df_filtrado.columns.tolist()
-                resumo_unico = calcular_metricas_gerenciais(
-                    tuple(lista_dfs), tuple(nomes_arquivos)
-                )[0]
-                st.markdown(
-                    "### 📌 ETAPA 1: Indicadores Executivos & Parecer Técnico"
+                _renderizar_auditoria_inventario_unico(
+                    lista_dfs, nomes_arquivos
                 )
-                st.markdown("<br>", unsafe_allow_html=True)
-                c1, c2 = st.columns(2)
-                with c1:
-                    st.markdown(
-                        formatar_kpi_html(
-                            "Total SKUs Auditados",
-                            (
-                                f"{resumo_unico['total_skus']:,} (Pré:"
-                                f" {resumo_unico['skus_pre_inventario']:,})"
-                            ),
-                            (
-                                f"SKUs Pré: {resumo_unico['skus_pre_inventario']:,} | Pré:"
-                                f" {resumo_unico['qtd_antes']:,.0f} un | Pós:"
-                                f" {resumo_unico['qtd_pos']:,.0f} un"
-                            ),
-                            eh_positivo=True,
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                    st.markdown(
-                        formatar_kpi_html(
-                            "Produtos com Falta (Negativos)",
-                            (
-                                f"{resumo_unico['skus_falta']:,} SKUs"
-                                f" ({resumo_unico['perc_falta_itens']:.2f}%)"
-                            ),
-                            (
-                                f"Vol: -{resumo_unico['vol_falta']:,.0f} un | R$"
-                                f" {resumo_unico['val_falta']:,.2f}"
-                            ),
-                            eh_negativo=True,
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                    st.markdown(
-                        formatar_kpi_html(
-                            "Volume Físico Total de Divergências (Sobra + Falta)",
-                            (
-                                f"{resumo_unico['vol_div_total']:,.0f} unidades"
-                                f" ({resumo_unico['perc_vol_div']:.2f}%)"
-                            ),
-                            f"R$ {resumo_unico['val_div_absoluto']:,.2f}",
-                            eh_negativo=True,
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                with c2:
-                    st.markdown(
-                        formatar_kpi_html(
-                            "Produtos com Sobra (Positivos)",
-                            (
-                                f"{resumo_unico['skus_sobra']:,} SKUs"
-                                f" ({resumo_unico['perc_sobra_itens']:.2f}%)"
-                            ),
-                            (
-                                f"Vol: +{resumo_unico['vol_sobra']:,.0f} un | R$"
-                                f" +{resumo_unico['val_sobra']:,.2f}"
-                            ),
-                            eh_negativo=True,
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                    st.markdown(
-                        formatar_kpi_html(
-                            "Total Falta + Sobra (SKUs)",
-                            (
-                                f"{resumo_unico['total_div']:,} SKUs"
-                                f" ({resumo_unico['perc_divergencia']:.2f}%)"
-                            ),
-                            "Total de Produtos Divergentes",
-                            eh_negativo=True,
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                    st.markdown(
-                        formatar_kpi_html(
-                            "Acuracidade Volumétrica / Financeira",
-                            (
-                                f"Vol: {resumo_unico['acuracia_vol']:.2f}% | Fin:"
-                                f" {resumo_unico['acuracia_fin']:.2f}%"
-                            ),
-                            "Meta Corporativa 97%",
-                            eh_negativo=(resumo_unico["acuracia_vol"] < 97),
-                            eh_positivo=(resumo_unico["acuracia_vol"] >= 97),
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                st.markdown("<br>", unsafe_allow_html=True)
-                st.markdown("##### 💰 Balanço Patrimonial & Impacto Geral")
-                col_kpi1, col_kpi2 = st.columns(2)
-                with col_kpi1:
-                    st.markdown(
-                        formatar_kpi_html(
-                            "Estoque Antes (Sistema / Teórico)",
-                            f"R$ {resumo_unico['soma_antes']:,.2f}",
-                            f"Qtd Pré: {resumo_unico['qtd_antes']:,.0f} un",
-                            eh_positivo=True,
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                    st.markdown(
-                        formatar_kpi_html(
-                            "Impacto Geral",
-                            f"{resumo_unico['impacto_sobre_antes_pct']:.2f}%",
-                            (
-                                "Ajuste Líquido: R$"
-                                f" {resumo_unico['val_ajuste_liquido']:,.2f}"
-                            ),
-                            eh_negativo=(resumo_unico["impacto_sobre_antes_pct"] < 0),
-                            eh_positivo=(resumo_unico["impacto_sobre_antes_pct"] >= 0),
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                with col_kpi2:
-                    st.markdown(
-                        formatar_kpi_html(
-                            "Estoque Depois (Físico Auditado)",
-                            f"R$ {resumo_unico['soma_depois']:,.2f}",
-                            f"Qtd Pós: {resumo_unico['qtd_pos']:,.0f} un",
-                            eh_positivo=True,
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                    st.markdown(
-                        formatar_kpi_html(
-                            "Divergência / Ajuste Líquido",
-                            f"R$ {resumo_unico['val_ajuste_liquido']:,.2f}",
-                            "Variação Apurada",
-                            eh_negativo=(resumo_unico["val_ajuste_liquido"] < 0),
-                            eh_positivo=(resumo_unico["val_ajuste_liquido"] >= 0),
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                buf_pdf_indicadores = gerar_pdf_indicadores_tela(
-                    resumo_unico, nomes_arquivos[0]
-                )
-                st.download_button(
-                    label="📑 Baixar Relatório de Indicadores em PDF",
-                    data=buf_pdf_indicadores,
-                    file_name=(
-                        f"Relatorio_Indicadores_{nomes_arquivos[0].rsplit('.', 1)[0]}.pdf"
-                    ),
-                    mime="application/pdf",
-                    use_container_width=True,
-                )
-                st.markdown("---")
-                with st.expander(
-                    "🎯 ETAPA 2: Concentração Financeira & Curva ABC (Pareto 80/20)",
-                    expanded=True,
-                ):
-                    if len(num_cols) >= 1 and len(all_cols) > 0:
-                        col_sel1, col_sel2, col_sel3 = st.columns(3)
-                        with col_sel1:
-                            coluna_categoria_escolhida = st.selectbox(
-                                "Dimensão (Eixo X):",
-                                options=all_cols,
-                                index=(
-                                    all_cols.index("Descrição do Produto")
-                                    if "Descrição do Produto" in all_cols
-                                    else 0
-                                ),
-                                key="abc_eixo_x",
-                            )
-                        with col_sel2:
-                            idx_padrao_y = identificar_coluna_ideal(
-                                num_cols, ["valor de estoque", "valor", "saldo"]
-                            )
-                            eixo_y_escolhido = st.selectbox(
-                                "Métrica Principal (Eixo Y):",
-                                options=num_cols,
-                                index=idx_padrao_y if idx_padrao_y < len(num_cols) else 0,
-                                key="abc_eixo_y",
-                            )
-                        with col_sel3:
-                            filtro_classe_abc = st.selectbox(
-                                "Filtro Curva ABC:",
-                                options=[
-                                    "Todas as Classes (Geral)",
-                                    "Classe A (80%)",
-                                    "Classe B (95%)",
-                                    "Classe C (100%)",
-                                ],
-                                index=0,
-                                key="abc_filtro_classe",
-                            )
-                        df_abc = df_filtrado.sort_values(
-                            by=eixo_y_escolhido, ascending=False
-                        ).copy()
-                        df_abc["Soma_Acumulada"] = df_abc[eixo_y_escolhido].cumsum()
-                        soma_total = df_abc[eixo_y_escolhido].sum()
-                        if soma_total > 0:
-                            df_abc["%_Acumulado"] = (
-                                df_abc["Soma_Acumulada"] / soma_total
-                            ) * 100
-                            df_abc["Classe_ABC"] = df_abc["%_Acumulado"].apply(
-                                lambda p: "Classe A (80%)"
-                                if p <= 80
-                                else ("Classe B (95%)" if p <= 95 else "Classe C (100%)")
-                            )
-                            if filtro_classe_abc != "Todas as Classes (Geral)":
-                                df_abc_filtrado = df_abc[
-                                    df_abc["Classe_ABC"] == filtro_classe_abc
-                                ].copy()
-                            else:
-                                df_abc_filtrado = df_abc.copy()
-                            df_plot = df_abc_filtrado.head(50).copy()
-                            if not df_plot.empty:
-                                fig_abc = go.Figure()
-                                fig_abc.add_trace(
-                                    go.Bar(
-                                        x=df_plot[coluna_categoria_escolhida],
-                                        y=df_plot[eixo_y_escolhido],
-                                        name=eixo_y_escolhido,
-                                        marker=dict(
-                                            color=df_plot[eixo_y_escolhido],
-                                            colorscale=[
-                                                [0, "#1e3a8a"],
-                                                [0.5, "#3b82f6"],
-                                                [1, "#00f2fe"],
-                                            ],
-                                        ),
-                                    )
-                                )
-                                fig_abc.add_trace(
-                                    go.Scatter(
-                                        x=df_plot[coluna_categoria_escolhida],
-                                        y=df_plot["%_Acumulado"],
-                                        name="% Acumulado (Pareto)",
-                                        mode="lines+markers",
-                                        yaxis="y2",
-                                        line=dict(color="#f59e0b", width=3),
-                                    )
-                                )
-                                fig_abc.update_layout(
-                                    template="plotly_dark",
-                                    paper_bgcolor="rgba(11, 15, 25, 0.9)",
-                                    plot_bgcolor="rgba(11, 15, 25, 0.9)",
-                                    height=480,
-                                    yaxis=dict(title=eixo_y_escolhido),
-                                    yaxis2=dict(
-                                        title="% Acumulado",
-                                        overlaying="y",
-                                        side="right",
-                                        range=[0, 105],
-                                        showgrid=False,
-                                    ),
-                                )
-                                st.plotly_chart(fig_abc, use_container_width=True)
-                with st.expander(
-                    "🚨 ETAPA 3: Matriz de Criticidade & Discrepância Financeira",
-                    expanded=False,
-                ):
-                    if len(num_cols) >= 2:
-                        col_nome_prod = (
-                            "Descrição do Produto"
-                            if "Descrição do Produto" in df_filtrado.columns
-                            else all_cols[0]
-                        )
-                        idx_val_div = identificar_coluna_ideal(
-                            num_cols, ["valor de ajuste", "ajuste", "valor", "divergencia"]
-                        )
-                        col_val_div = (
-                            num_cols[idx_val_div]
-                            if idx_val_div < len(num_cols)
-                            else num_cols[0]
-                        )
-                        df_critico = df_filtrado.copy()
-                        df_critico["Impacto_Absoluto"] = df_critico[col_val_div].abs()
-                        df_critico = df_critico.sort_values(
-                            by="Impacto_Absoluto", ascending=False
-                        ).head(50)
-                        if not df_critico.empty:
-                            fig_critico = px.bar(
-                                df_critico,
-                                x=col_nome_prod,
-                                y=col_val_div,
-                                title="Top 50 Maiores Desvios Financeiros (R$)",
-                                template="plotly_dark",
-                                color=col_val_div,
-                                color_continuous_scale=["#ef4444", "#f59e0b", "#3b82f6"],
-                            )
-                            fig_critico.update_layout(
-                                paper_bgcolor="rgba(11, 15, 25, 0.9)",
-                                plot_bgcolor="rgba(11, 15, 25, 0.9)",
-                                height=480,
-                            )
-                            st.plotly_chart(fig_critico, use_container_width=True)
-                with st.expander(
-                    "🛡️ ETAPA 4: Matriz de Risco & Acurácia Ponderada por Impacto",
-                    expanded=False,
-                ):
-                    if len(num_cols) >= 2 and len(all_cols) > 0:
-                        df_risco = df_filtrado.copy()
-                        col_val_aju_etapa4 = (
-                            "Valor de Ajuste (R$)"
-                            if "Valor de Ajuste (R$)" in df_risco.columns
-                            else next(
-                                (
-                                    c
-                                    for c in num_cols
-                                    if "ajuste" in c.lower() and "valor" in c.lower()
-                                ),
-                                num_cols[0],
-                            )
-                        )
-                        df_risco["Categoria_Prod"] = (
-                            df_risco["Descrição do Produto"].astype(str).str.split().str[0]
-                        )
-                        df_agrupado_val = (
-                            df_risco.groupby("Categoria_Prod")[col_val_aju_etapa4]
-                            .sum()
-                            .reset_index()
-                            .sort_values(by=col_val_aju_etapa4, ascending=True)
-                            .head(15)
-                        )
-                        fig_risco = px.bar(
-                            df_agrupado_val,
-                            x="Categoria_Prod",
-                            y=col_val_aju_etapa4,
-                            title="Balanço Líquido de Divergências por Categoria (R$)",
-                            template="plotly_dark",
-                            color=col_val_aju_etapa4,
-                            color_continuous_scale=["#ef4444", "#3b82f6", "#10b981"],
-                        )
-                        fig_risco.update_layout(
-                            paper_bgcolor="rgba(11, 15, 25, 0.9)",
-                            plot_bgcolor="rgba(11, 15, 25, 0.9)",
-                            height=420,
-                        )
-                        st.plotly_chart(fig_risco, use_container_width=True)
-                with st.expander(
-                    "⚡ ETAPA 5: CENTRO DE COMANDO C-LEVEL (PRESCRITIVO &"
-                    " OPERACIONAL)",
-                    expanded=True,
-                ):
-                    tab_e5_1, tab_e5_2, tab_e5_3, tab_e5_4 = st.tabs([
-                        "🔍 1. Matriz Causa Raiz",
-                        "📈 2. Quadrante 4D",
-                        "🎯 3. Simulador Meta 97%",
-                        "📋 4. Plano de Ação Prioritário",
-                    ])
-                    col_val_aju_e5 = (
-                        "Valor de Ajuste (R$)"
-                        if "Valor de Ajuste (R$)" in df_filtrado.columns
-                        else next(
-                            (
-                                c
-                                for c in num_cols
-                                if "ajuste" in c.lower() and "valor" in c.lower()
-                            ),
-                            num_cols[0],
-                        )
-                    )
-                    col_ajuste_e5 = (
-                        "Ajuste" if "Ajuste" in df_filtrado.columns else "Ajuste"
-                    )
-                    df_causa = df_filtrado.copy()
-
-                    def classificar_causa(row):
-                        aj = row.get(col_ajuste_e5, 0)
-                        val = abs(row.get(col_val_aju_e5, 0))
-                        saldo_sis = row.get("Saldo em Estoque", 1)
-                        if aj < 0 and val > 200:
-                            return "🚨 Furto / Extravio Crítico (Alto Valor)"
-                        elif aj == 0 and saldo_sis == 0:
-                            return "👻 Estoque Fantasma / Zumbi"
-                        elif abs(aj) in [6, 12, 24]:
-                            return "📦 Erro de Recebimento / Caixa Fechada"
-                        elif aj != 0:
-                            return "🔄 Divergência Operacional / Quebra Padrão"
-                        else:
-                            return "✅ Conforme"
-
-                    df_causa["Perfil_Causa"] = df_causa.apply(classificar_causa, axis=1)
-                    with tab_e5_1:
-                        resumo_causas = (
-                            df_causa.groupby("Perfil_Causa")
-                            .agg(
-                                SKUs=("Código do Produto", "count"),
-                                Impacto_Financeiro=(col_val_aju_e5, "sum"),
-                            )
-                            .reset_index()
-                        )
-                        st.dataframe(
-                            resumo_causas.style.format(
-                                {"SKUs": "{:,}", "Impacto_Financeiro": "R$ {:,.2f}"}
-                            ),
-                            use_container_width=True,
-                        )
-                    with tab_e5_2:
-                        df_scatter = df_causa[df_causa[col_ajuste_e5] != 0].copy()
-                        df_scatter["Tamanho_Bolha"] = (
-                            df_scatter[col_val_aju_e5].abs().clip(lower=1)
-                        )
-                        fig_4d = px.scatter(
-                            df_scatter,
-                            x="Saldo em Estoque",
-                            y=col_val_aju_e5,
-                            size="Tamanho_Bolha",
-                            color="Perfil_Causa",
-                            hover_name="Descrição do Produto",
-                            template="plotly_dark",
-                            height=450,
-                        )
-                        st.plotly_chart(fig_4d, use_container_width=True)
-                    with tab_e5_3:
-                        c_sim1, c_sim2 = st.columns(2)
-                        with c_sim1:
-                            st.metric(
-                                "Acurácia Volumétrica Atual",
-                                f"{resumo_unico['acuracia_vol']:.2f}%",
-                            )
-                        with c_sim2:
-                            perc_recup = st.slider(
-                                "Simular % de Recuperação de Faltas",
-                                0,
-                                100,
-                                30,
-                                5,
-                                key="slider_meta_e5",
-                            )
-                        quebras_totais = abs(
-                            df_causa[df_causa[col_ajuste_e5] < 0][col_val_aju_e5].sum()
-                        )
-                        st.success(
-                            "💰 Ganho de Caixa: R$"
-                            f" {quebras_totais * (perc_recup / 100.0):,.2f}"
-                        )
-                    with tab_e5_4:
-                        df_plano = (
-                            df_causa[df_causa[col_ajuste_e5] < 0]
-                            .sort_values(by=col_val_aju_e5, ascending=True)
-                            .head(15)
-                            .copy()
-                        )
-                        if not df_plano.empty:
-                            st.dataframe(
-                                df_plano[[
-                                    "Código do Produto",
-                                    "Descrição do Produto",
-                                    "Saldo em Estoque",
-                                    col_ajuste_e5,
-                                    col_val_aju_e5,
-                                    "Perfil_Causa",
-                                ]].style.format({col_val_aju_e5: "R$ {:,.2f}"}),
-                                use_container_width=True,
-                            )
             else:
-                st.markdown("## ⚡ AUDITORIA COMPARATIVA MULTI-INVENTÁRIO C-LEVEL")
-                resumos = calcular_metricas_gerenciais(
-                    tuple(lista_dfs), tuple(nomes_arquivos)
+                _renderizar_auditoria_multi_inventario(
+                    lista_dfs, nomes_arquivos
                 )
-                col_cards = st.columns(len(lista_dfs))
-                for idx, r in enumerate(resumos):
-                    with col_cards[idx]:
-                        with st.container(border=True):
-                            st.markdown(f"#### 📄 {r['nome']}")
-                            st.markdown(
-                                formatar_kpi_html(
-                                    "Total SKUs Auditados",
-                                    f"{r['total_skus']:,} (Pré: {r['skus_pre_inventario']:,})",
-                                    (
-                                        f"SKUs Pré: {r['skus_pre_inventario']:,} | Pré:"
-                                        f" {r['qtd_antes']:,.0f} un | Pós:"
-                                        f" {r['qtd_pos']:,.0f} un"
-                                    ),
-                                    eh_positivo=True,
-                                ),
-                                unsafe_allow_html=True,
-                            )
-                            st.markdown(
-                                formatar_kpi_html(
-                                    "Produtos com Falta (Negativos)",
-                                    (
-                                        f"{r['skus_falta']:,} SKUs"
-                                        f" ({r['perc_falta_itens']:.2f}%)"
-                                    ),
-                                    (
-                                        f"Vol: -{r['vol_falta']:,.0f} un | R$"
-                                        f" {r['val_falta']:,.2f}"
-                                    ),
-                                    eh_negativo=True,
-                                ),
-                                unsafe_allow_html=True,
-                            )
-                            st.markdown(
-                                formatar_kpi_html(
-                                    "Produtos com Sobra (Positivos)",
-                                    (
-                                        f"{r['skus_sobra']:,} SKUs"
-                                        f" ({r['perc_sobra_itens']:.2f}%)"
-                                    ),
-                                    (
-                                        f"Vol: +{r['vol_sobra']:,.0f} un | R$"
-                                        f" +{r['val_sobra']:,.2f}"
-                                    ),
-                                    eh_negativo=True,
-                                ),
-                                unsafe_allow_html=True,
-                            )
-                            st.markdown(
-                                formatar_kpi_html(
-                                    "Total Falta + Sobra (SKUs)",
-                                    (
-                                        f"{r['total_div']:,} SKUs"
-                                        f" ({r['perc_divergencia']:.2f}%)"
-                                    ),
-                                    "Total de Produtos Divergentes",
-                                    eh_negativo=True,
-                                ),
-                                unsafe_allow_html=True,
-                            )
-                            st.markdown(
-                                formatar_kpi_html(
-                                    "Volume Físico Total Divergências (Sobra + Falta)",
-                                    (
-                                        f"{r['vol_div_total']:,.0f} unidades"
-                                        f" ({r['perc_vol_div']:.2f}%)"
-                                    ),
-                                    f"R$ {r['val_div_absoluto']:,.2f}",
-                                    eh_negativo=True,
-                                ),
-                                unsafe_allow_html=True,
-                            )
-                            st.markdown(
-                                formatar_kpi_html(
-                                    "Acuracidade Volumétrica / Financeira",
-                                    (
-                                        f"Vol: {r['acuracia_vol']:.2f}% | Fin:"
-                                        f" {r['acuracia_fin']:.2f}%"
-                                    ),
-                                    "Meta Corporativa 97%",
-                                    eh_negativo=(r["acuracia_vol"] < 97),
-                                    eh_positivo=(r["acuracia_vol"] >= 97),
-                                ),
-                                unsafe_allow_html=True,
-                            )
-                            st.markdown("##### 💰 Balanço Patrimonial")
-                            st.markdown(
-                                formatar_kpi_html(
-                                    "Estoque Antes (Sistema / Teórico)",
-                                    f"R$ {r['soma_antes']:,.2f}",
-                                    f"Qtd Pré: {r['qtd_antes']:,.0f} un",
-                                    eh_positivo=True,
-                                ),
-                                unsafe_allow_html=True,
-                            )
-                            st.markdown(
-                                formatar_kpi_html(
-                                    "Estoque Depois (Físico Auditado)",
-                                    f"R$ {r['soma_depois']:,.2f}",
-                                    f"Qtd Pós: {r['qtd_pos']:,.0f} un",
-                                    eh_positivo=True,
-                                ),
-                                unsafe_allow_html=True,
-                            )
-                            st.markdown(
-                                formatar_kpi_html(
-                                    "Impacto Geral",
-                                    f"{r['impacto_sobre_antes_pct']:.2f}%",
-                                    f"Ajuste Líquido: R$ {r['val_ajuste_liquido']:,.2f}",
-                                    eh_negativo=(r["impacto_sobre_antes_pct"] < 0),
-                                    eh_positivo=(r["impacto_sobre_antes_pct"] >= 0),
-                                ),
-                                unsafe_allow_html=True,
-                            )
-                            st.markdown(
-                                formatar_kpi_html(
-                                    "Divergência / Ajuste Líquido",
-                                    f"R$ {r['val_ajuste_liquido']:,.2f}",
-                                    "Variação Apurada",
-                                    eh_negativo=(r["val_ajuste_liquido"] < 0),
-                                    eh_positivo=(r["val_ajuste_liquido"] >= 0),
-                                ),
-                                unsafe_allow_html=True,
-                            )
-                st.markdown("---")
-                st.subheader("📊 Gráficos Consolidados")
-                df_resumo_geral = pd.DataFrame([
-                    {
-                        "Ficheiro": r["nome"],
-                        "Estoque Antes": r["soma_antes"],
-                        "Estoque Depois": r["soma_depois"],
-                        "Ajuste Líquido": r["val_ajuste_liquido"],
-                        "Impacto Geral (%)": r["impacto_sobre_antes_pct"],
-                        "Total SKUs": r["total_skus"],
-                        "Faltas (SKUs)": r["skus_falta"],
-                        "Sobras (SKUs)": r["skus_sobra"],
-                    }
-                    for r in resumos
-                ])
-                gc1, gc2 = st.columns(2)
-                with gc1:
-                    fig_val = px.bar(
-                        df_resumo_geral,
-                        x="Ficheiro",
-                        y=["Estoque Antes", "Estoque Depois"],
-                        barmode="group",
-                        template="plotly_dark",
-                        title="Comparativo Valor Estoque (Antes vs Depois)",
-                    )
-                    st.plotly_chart(fig_val, use_container_width=True)
-                with gc2:
-                    fig_aj = px.bar(
-                        df_resumo_geral,
-                        x="Ficheiro",
-                        y="Impacto Geral (%)",
-                        template="plotly_dark",
-                        title="Impacto Geral em Percentual",
-                    )
-                    st.plotly_chart(fig_aj, use_container_width=True)
-                st.markdown("---")
-                st.subheader("📥 Central de Relatórios Executivos C-Level")
-                col_e1, col_e2, col_e3, col_e4 = st.columns(4)
-                with col_e1:
-                    st.download_button(
-                        "📊 Excel Gerencial",
-                        data=gerar_excel_gerencial_avancado(lista_dfs, nomes_arquivos),
-                        file_name="Relatorio_GrupoKMB.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    )
-                with col_e2:
-                    st.download_button(
-                        "📄 Word Gerencial",
-                        data=gerar_docx_gerencial_avancado(lista_dfs, nomes_arquivos),
-                        file_name="Relatorio_GrupoKMB.docx",
-                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    )
-                with col_e3:
-                    st.download_button(
-                        "📑 PDF Gerencial",
-                        data=gerar_pdf_gerencial_avancado(lista_dfs, nomes_arquivos),
-                        file_name="Relatorio_GrupoKMB.pdf",
-                        mime="application/pdf",
-                    )
-                with col_e4:
-                    st.download_button(
-                        "📊 Apresentação PPTX",
-                        data=gerar_pptx_gerencial_avancado(lista_dfs, nomes_arquivos),
-                        file_name="Apresentacao_GrupoKMB.pptx",
-                        mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                    )
 
 
 if __name__ == "__main__":
