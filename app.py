@@ -2558,7 +2558,7 @@ def _b4_gerar_excel_memoria(df_atual, mapa_anterior, nome_arquivo_csv):
 
 
 def renderizar_bloco_4_justificar():
-    st.markdown("### 📦 AUTOMAÇÃO DE RELATÓRIO DE INVENTÁRIO (BLOCO 4)")
+    st.markdown("### 📦 AUTOMAÇÃO DE RELATÓRIO DE INVENTÁRIO")
     st.markdown(
         "Faça o upload dos arquivos abaixo e clique no botão para gerar a"
         " planilha Excel pronta para justificar."
