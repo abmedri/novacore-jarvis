@@ -499,11 +499,41 @@ def gerar_pdf_etiquetas_kmb(inicio, fim, caminho_brasao):
 # ====================================================================================
 # SEÇÃO 4: CONFERÊNCIA DE ESTOQUE E LOCALIZAÇÃO (EXCEL E PDF)
 # ====================================================================================
-def _preparar_itens_conferencia(df_localizacao, df_estoque, tipo_filtro):
-    """Consolida contagens por local e filtra itens de acordo com o tipo selecionado."""
+def gerar_planilha_filtrada_kmb(
+    df_localizacao, df_estoque, numero_loja_input, tipo_filtro
+):
+    wb = openpyxl.Workbook()
+
+    fonte_padrao = Font(name="Arial", size=10)
+    fonte_descricao_excel = Font(name="Arial", size=9)
+    fonte_negrito = Font(name="Arial", size=10, bold=True)
+    fonte_cabecalho = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+    fill_cabecalho = PatternFill(
+        start_color="1F4E78", end_color="1F4E78", fill_type="solid"
+    )
+    fill_cinza_claro = PatternFill(
+        start_color="D9D9D9", end_color="D9D9D9", fill_type="solid"
+    )
+
+    # Borda fina preta (#000000) para garantir forte destaque na impressão
+    borda_fina = Border(
+        left=Side(style="thin", color="000000"),
+        right=Side(style="thin", color="000000"),
+        top=Side(style="thin", color="000000"),
+        bottom=Side(style="thin", color="000000"),
+    )
+    borda_destaque = Border(
+        left=Side(style="medium", color="000000"),
+        right=Side(style="medium", color="000000"),
+        top=Side(style="medium", color="000000"),
+        bottom=Side(style="medium", color="000000"),
+    )
+
     col_loc = next(
         (c for c in df_localizacao.columns if "local" in c.lower()),
-        df_localizacao.columns[2],
+        df_localizacao.columns[2]
+        if len(df_localizacao.columns) > 2
+        else df_localizacao.columns[0],
     )
     col_cod_loc = next(
         (
@@ -511,11 +541,15 @@ def _preparar_itens_conferencia(df_localizacao, df_estoque, tipo_filtro):
             for c in df_localizacao.columns
             if "codigo" in c.lower() or "cod" in c.lower()
         ),
-        df_localizacao.columns[3],
+        df_localizacao.columns[3]
+        if len(df_localizacao.columns) > 3
+        else df_localizacao.columns[0],
     )
     col_desc_loc = next(
         (c for c in df_localizacao.columns if "desc" in c.lower()),
-        df_localizacao.columns[4],
+        df_localizacao.columns[4]
+        if len(df_localizacao.columns) > 4
+        else df_localizacao.columns[0],
     )
     col_qtd_loc = next(
         (
@@ -523,11 +557,15 @@ def _preparar_itens_conferencia(df_localizacao, df_estoque, tipo_filtro):
             for c in df_localizacao.columns
             if "qtd" in c.lower() or "quantidade" in c.lower()
         ),
-        df_localizacao.columns[5],
+        df_localizacao.columns[5]
+        if len(df_localizacao.columns) > 5
+        else df_localizacao.columns[0],
     )
+
     locais_por_produto = {}
     soma_comptar_por_produto = {}
     descricoes_comptar = {}
+
     for _, row in df_localizacao.iterrows():
         loc = limpar_nome_local(row.get(col_loc, ""))
         cod = str(row.get(col_cod_loc, "")).strip()
@@ -536,15 +574,22 @@ def _preparar_itens_conferencia(df_localizacao, df_estoque, tipo_filtro):
             qtd = int(float(row.get(col_qtd_loc, 0)))
         except Exception:
             qtd = 0
+
         if cod not in locais_por_produto:
             locais_por_produto[cod] = []
             soma_comptar_por_produto[cod] = 0
             descricoes_comptar[cod] = desc
+
         locais_por_produto[cod].append((loc, qtd))
         soma_comptar_por_produto[cod] += qtd
 
     col_cod_est = next(
-        (c for c in df_estoque.columns if "codigo" in c.lower()), "Codigo"
+        (
+            c
+            for c in df_estoque.columns
+            if "codigo" in c.lower() or "código" in c.lower() or "cod" in c.lower()
+        ),
+        "Codigo",
     )
     col_desc_est = next(
         (c for c in df_estoque.columns if "desc" in c.lower()), "Descrição"
@@ -552,7 +597,12 @@ def _preparar_itens_conferencia(df_localizacao, df_estoque, tipo_filtro):
     col_est = next(
         (c for c in df_estoque.columns if "estoque" in c.lower()), "Estoque"
     )
-    codigos_estoque_set = set(df_estoque[col_cod_est].astype(str).str.strip().values)
+
+    codigos_estoque_set = (
+        set(df_estoque[col_cod_est].astype(str).str.strip().values)
+        if col_cod_est in df_estoque.columns
+        else set()
+    )
     itens_filtrados_temp = []
 
     if tipo_filtro == "SEM_SALDO":
@@ -571,17 +621,17 @@ def _preparar_itens_conferencia(df_localizacao, df_estoque, tipo_filtro):
                     locs,
                 ))
     elif tipo_filtro == "ZERADOS":
-        for _, row in df_estoque.iterrows():
+        for idx, row in df_estoque.iterrows():
             cod = str(row.get(col_cod_est, "")).strip()
             if cod not in locais_por_produto:
-                desc = str(row.get(col_desc_est, ""))
+                desc = row.get(col_desc_est, "")
                 try:
                     est = int(float(row.get(col_est, 0)))
                 except Exception:
                     est = 0
                 itens_filtrados_temp.append((cod, desc, est, False, 0, -est, []))
     else:
-        for _, row in df_estoque.iterrows():
+        for idx, row in df_estoque.iterrows():
             cod = str(row.get(col_cod_est, "")).strip()
             desc = str(row.get(col_desc_est, ""))
             try:
@@ -594,6 +644,7 @@ def _preparar_itens_conferencia(df_localizacao, df_estoque, tipo_filtro):
                 soma_comptar_por_produto.get(cod, 0) if tem_na_comptar else 0
             )
             divergencia_val = soma_comptar_val - est
+
             incluir = False
             if tipo_filtro == "TODOS":
                 incluir = True
@@ -603,6 +654,7 @@ def _preparar_itens_conferencia(df_localizacao, df_estoque, tipo_filtro):
             elif tipo_filtro == "SOBRAS":
                 if tem_na_comptar and divergencia_val > 0:
                     incluir = True
+
             if incluir:
                 itens_filtrados_temp.append((
                     cod,
@@ -615,43 +667,9 @@ def _preparar_itens_conferencia(df_localizacao, df_estoque, tipo_filtro):
                 ))
 
     itens_filtrados_temp.sort(key=lambda x: str(x[1]).strip().upper())
-    locais_com_contagem = [
-        len(l[6]) for l in itens_filtrados_temp if len(l[6]) > 0
-    ]
+    locais_com_contagem = [len(l[6]) for l in itens_filtrados_temp if len(l[6]) > 0]
     max_locais_encontrados = max(locais_com_contagem) if locais_com_contagem else 1
-    return itens_filtrados_temp, max_locais_encontrados
 
-
-def gerar_planilha_filtrada_kmb(
-    df_localizacao, df_estoque, numero_loja_input, tipo_filtro
-):
-    wb = openpyxl.Workbook()
-    fonte_padrao = Font(name="Arial", size=10)
-    fonte_descricao_excel = Font(name="Arial", size=9)
-    fonte_negrito = Font(name="Arial", size=10, bold=True)
-    fonte_cabecalho = Font(name="Arial", size=10, bold=True, color="FFFFFF")
-    fill_cabecalho = PatternFill(
-        start_color="1F4E78", end_color="1F4E78", fill_type="solid"
-    )
-    fill_cinza_claro = PatternFill(
-        start_color="D9D9D9", end_color="D9D9D9", fill_type="solid"
-    )
-    borda_fina = Border(
-        left=Side(style="thin", color="000000"),
-        right=Side(style="thin", color="000000"),
-        top=Side(style="thin", color="000000"),
-        bottom=Side(style="thin", color="000000"),
-    )
-    borda_destaque = Border(
-        left=Side(style="medium", color="000000"),
-        right=Side(style="medium", color="000000"),
-        top=Side(style="medium", color="000000"),
-        bottom=Side(style="medium", color="000000"),
-    )
-
-    itens_filtrados_temp, max_locais_encontrados = _preparar_itens_conferencia(
-        df_localizacao, df_estoque, tipo_filtro
-    )
     nome_aba = (
         "Itens Sem Saldo"
         if tipo_filtro == "SEM_SALDO"
@@ -660,17 +678,20 @@ def gerar_planilha_filtrada_kmb(
     ws_saldo = wb.active
     ws_saldo.title = nome_aba
     ws_saldo.views.sheetView[0].showGridLines = True
+
     ws_saldo.page_setup.orientation = ws_saldo.ORIENTATION_LANDSCAPE
     ws_saldo.page_setup.paperSize = ws_saldo.PAPERSIZE_A4
     ws_saldo.sheet_properties.pageSetUpPr.fitToPage = True
     ws_saldo.page_setup.fitToWidth = 1
     ws_saldo.page_setup.fitToHeight = 0
+
     ws_saldo.page_margins.left = 0.2
     ws_saldo.page_margins.right = 0.2
     ws_saldo.page_margins.top = 0.3
     ws_saldo.page_margins.bottom = 0.3
     ws_saldo.page_margins.header = 0.1
     ws_saldo.page_margins.footer = 0.1
+
     ws_saldo.oddFooter.left.text = f"Loja: {numero_loja_input} | Grupo KMB"
     ws_saldo.oddFooter.center.text = "Exatidão • Controle • Eficiência"
     ws_saldo.oddFooter.right.text = "Página &P de &N"
@@ -689,14 +710,17 @@ def gerar_planilha_filtrada_kmb(
     ws_saldo["D1"].font = fonte_negrito
     ws_saldo["D1"].alignment = Alignment(horizontal="center", vertical="center")
     ws_saldo["D1"].border = borda_destaque
+
     ws_saldo["E1"] = pd.Timestamp.now().strftime("%d/%m/%Y")
     ws_saldo["E1"].font = fonte_padrao
     ws_saldo["E1"].alignment = Alignment(horizontal="center", vertical="center")
     ws_saldo["E1"].border = borda_destaque
+
     ws_saldo["D2"] = "LOJA:"
     ws_saldo["D2"].font = fonte_negrito
     ws_saldo["D2"].alignment = Alignment(horizontal="center", vertical="center")
     ws_saldo["D2"].border = borda_destaque
+
     ws_saldo["E2"] = int(numero_loja_input)
     ws_saldo["E2"].font = fonte_negrito
     ws_saldo["E2"].alignment = Alignment(horizontal="center", vertical="center")
@@ -704,14 +728,21 @@ def gerar_planilha_filtrada_kmb(
 
     headers_saldo = ["Codigo", "Descrição", "Estoque", "COMPTAR", "DIVERGÊNCIA"]
     for i in range(1, max_locais_encontrados + 1):
-        headers_saldo.append("CONT. 1" if i == 1 else str(int(i)))
+        if i == 1:
+            headers_saldo.append("CONT. 1")
+        else:
+            headers_saldo.append(str(int(i)))
     for i in range(1, max_locais_encontrados + 1):
-        headers_saldo.append("Local 1" if i == 1 else str(int(i)))
+        if i == 1:
+            headers_saldo.append("Local 1")
+        else:
+            headers_saldo.append(str(int(i)))
 
     ws_saldo.row_dimensions[1].height = 24
     ws_saldo.row_dimensions[2].height = 20
     ws_saldo.row_dimensions[3].height = 10
     ws_saldo.row_dimensions[4].height = 22
+
     for col_idx, h_text in enumerate(headers_saldo, start=1):
         cell = ws_saldo.cell(
             row=4, column=col_idx, value=str(h_text).replace(".0", "")
@@ -720,7 +751,6 @@ def gerar_planilha_filtrada_kmb(
         cell.fill = fill_cabecalho
         cell.alignment = Alignment(horizontal="center", vertical="center")
         cell.border = borda_fina
-
     ws_saldo.print_title_rows = "4:4"
     ws_saldo.auto_filter.ref = (
         f"A4:{get_column_letter(len(headers_saldo))}{ws_saldo.max_row}"
@@ -737,18 +767,22 @@ def gerar_planilha_filtrada_kmb(
     ) in itens_filtrados_temp:
         cel_comptar = soma_comptar_val if tem_na_comptar else 0
         cel_divergencia = divergencia_val if tem_na_comptar else (0 - est)
+
         linha_dados = [cod, desc, est, cel_comptar, cel_divergencia]
+
         if tem_na_comptar:
             contagens_vals = []
             for i in range(max_locais_encontrados):
                 if i < len(locs_prod):
                     val_num = locs_prod[i][1]
                     try:
-                        contagens_vals.append(int(float(val_num)))
+                        val_int = int(float(val_num))
+                        contagens_vals.append(val_int)
                     except Exception:
                         contagens_vals.append(val_num)
                 else:
                     contagens_vals.append("")
+
             locais_vals = [
                 limpar_nome_local(locs_prod[i][0]) if i < len(locs_prod) else ""
                 for i in range(max_locais_encontrados)
@@ -759,6 +793,7 @@ def gerar_planilha_filtrada_kmb(
             else:
                 contagens_vals = ["0"] + [""] * (max_locais_encontrados - 1)
             locais_vals = ["Sem local"] + [""] * (max_locais_encontrados - 1)
+
         linha_dados.extend(contagens_vals)
         linha_dados.extend(locais_vals)
         ws_saldo.append(linha_dados)
@@ -767,17 +802,23 @@ def gerar_planilha_filtrada_kmb(
         min_row=5, max_row=ws_saldo.max_row, min_col=1, max_col=len(headers_saldo)
     ):
         for cell in row:
-            cell.font = (
-                fonte_descricao_excel if cell.column == 2 else fonte_padrao
-            )
+            if cell.column == 2:
+                cell.font = fonte_descricao_excel
+            else:
+                cell.font = fonte_padrao
+
             cell.border = borda_fina
             if cell.row >= 5 and cell.column >= 3:
                 if isinstance(cell.value, (int, float)):
                     cell.number_format = "0"
-                if cell.column == 5:
-                    cell.fill = fill_cinza_claro
-                    cell.font = Font(name="Arial", size=10, bold=True)
-            if cell.column == 2:
+
+            if cell.column == 5:
+                cell.fill = fill_cinza_claro
+                cell.font = Font(name="Arial", size=10, bold=True)
+
+            if cell.column in [1, 3, 4, 5]:
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            elif cell.column == 2:
                 cell.alignment = Alignment(horizontal="left", vertical="center")
             else:
                 cell.alignment = Alignment(horizontal="center", vertical="center")
@@ -812,18 +853,21 @@ class NumberedCanvas(canvas.Canvas):
         for state in self._saved_page_states:
             self.__dict__.update(state)
             self.draw_page_decorations(num_pages)
-        super().showPage()
+            super().showPage()
         super().save()
 
     def draw_page_decorations(self, page_count):
         self.saveState()
         self.setFont("Helvetica", 7)
         self.setFillColor(colors.HexColor("#64748b"))
-        largura_pagina, _ = self._pagesize
+
+        largura_pagina, altura_pagina = self._pagesize
         margem = 10
+
         self.setStrokeColor(colors.HexColor("#000000"))
         self.setLineWidth(0.5)
         self.line(margem, 22, largura_pagina - margem, 22)
+
         caminho_brasao = obter_caminho_brasao()
         if caminho_brasao:
             try:
@@ -838,10 +882,12 @@ class NumberedCanvas(canvas.Canvas):
                 )
             except Exception:
                 pass
+
         texto_esquerda = (
             "GRUPO KMB // Auditoria Patrimonial • Exatidão • Controle • Eficiência"
         )
         self.drawString(margem + 50, 10, texto_esquerda)
+
         texto_pagina = f"Página {self._pageNumber} de {page_count}"
         self.drawRightString(largura_pagina - margem, 10, texto_pagina)
         self.restoreState()
@@ -850,10 +896,140 @@ class NumberedCanvas(canvas.Canvas):
 def gerar_pdf_conferencia_kmb(
     df_localizacao, df_estoque, numero_loja_input, tipo_filtro
 ):
-    itens_filtrados_temp, max_locais_encontrados = _preparar_itens_conferencia(
-        df_localizacao, df_estoque, tipo_filtro
+    col_loc = next(
+        (c for c in df_localizacao.columns if "local" in c.lower()),
+        df_localizacao.columns[2] if len(df_localizacao.columns) > 2 else df_localizacao.columns[0],
     )
+    col_cod_loc = next(
+        (c for c in df_localizacao.columns if any(k in c.lower() for k in ["codigo", "código", "cod"])),
+        df_localizacao.columns[3] if len(df_localizacao.columns) > 3 else df_localizacao.columns[0],
+    )
+    col_desc_loc = next(
+        (c for c in df_localizacao.columns if "desc" in c.lower()),
+        df_localizacao.columns[4] if len(df_localizacao.columns) > 4 else df_localizacao.columns[0],
+    )
+    col_qtd_loc = next(
+        (c for c in df_localizacao.columns if any(k in c.lower() for k in ["qtd", "quantidade"])),
+        df_localizacao.columns[5] if len(df_localizacao.columns) > 5 else df_localizacao.columns[0],
+    )
+
+    locais_por_produto = {}
+    soma_comptar_por_produto = {}
+    descricoes_comptar = {}
+
+    for _, row in df_localizacao.iterrows():
+        loc = limpar_nome_local(row.get(col_loc, ""))
+        cod = str(row.get(col_cod_loc, "")).strip()
+        if cod.endswith(".0"):
+            cod = cod[:-2]
+        if not cod:
+            continue
+        desc = str(row.get(col_desc_loc, "")).strip()
+        try:
+            qtd = int(float(str(row.get(col_qtd_loc, 0)).replace(",", ".")))
+        except Exception:
+            qtd = 0
+
+        if cod not in locais_por_produto:
+            locais_por_produto[cod] = []
+            soma_comptar_por_produto[cod] = 0
+            descricoes_comptar[cod] = desc
+        locais_por_produto[cod].append((loc, qtd))
+        soma_comptar_por_produto[cod] += qtd
+
+    col_cod_est = next(
+        (c for c in df_estoque.columns if any(k in c.lower() for k in ["codigo", "código", "cod"])),
+        df_estoque.columns[0],
+    )
+    col_desc_est = next(
+        (c for c in df_estoque.columns if "desc" in c.lower()),
+        df_estoque.columns[1] if len(df_estoque.columns) > 1 else df_estoque.columns[0],
+    )
+    col_est = next(
+        (c for c in df_estoque.columns if any(k in c.lower() for k in ["estoque", "saldo", "qtd"])),
+        df_estoque.columns[2] if len(df_estoque.columns) > 2 else df_estoque.columns[-1],
+    )
+
+    codigos_estoque_set = set()
+    estoque_por_produto = {}
+    descricoes_estoque = {}
+
+    for _, row in df_estoque.iterrows():
+        cod = str(row.get(col_cod_est, "")).strip()
+        if cod.endswith(".0"):
+            cod = cod[:-2]
+        if not cod:
+            continue
+        codigos_estoque_set.add(cod)
+        desc = str(row.get(col_desc_est, ""))
+        try:
+            est = int(float(str(row.get(col_est, 0)).replace(",", ".")))
+        except Exception:
+            est = 0
+        estoque_por_produto[cod] = estoque_por_produto.get(cod, 0) + est
+        if cod not in descricoes_estoque or desc:
+            descricoes_estoque[cod] = desc
+
+    itens_filtrados_temp = []
+    if tipo_filtro == "SEM_SALDO":
+        for cod, locs in locais_por_produto.items():
+            if cod not in codigos_estoque_set:
+                desc_item = descricoes_comptar.get(cod, "Item Avulso / Sem Cadastro")
+                soma_comptar_val = soma_comptar_por_produto.get(cod, 0)
+                divergencia_val = soma_comptar_val - 0
+                itens_filtrados_temp.append((
+                    cod,
+                    desc_item,
+                    0,
+                    True,
+                    soma_comptar_val,
+                    divergencia_val,
+                    locs,
+                ))
+    elif tipo_filtro == "ZERADOS":
+        for cod, est in estoque_por_produto.items():
+            if cod not in locais_por_produto:
+                desc = descricoes_estoque.get(cod, "")
+                itens_filtrados_temp.append((cod, desc, est, False, 0, -est, []))
+    else:
+        todos_codigos = set(estoque_por_produto.keys()) | set(locais_por_produto.keys())
+        for cod in todos_codigos:
+            est = estoque_por_produto.get(cod, 0)
+            desc = descricoes_estoque.get(cod) or descricoes_comptar.get(cod, "")
+            locs_prod = locais_por_produto.get(cod, [])
+            tem_na_comptar = len(locs_prod) > 0
+            soma_comptar_val = (
+                soma_comptar_por_produto.get(cod, 0) if tem_na_comptar else 0
+            )
+            divergencia_val = soma_comptar_val - est
+
+            incluir = False
+            if tipo_filtro == "TODOS":
+                incluir = True
+            elif tipo_filtro == "FALTAS":
+                if tem_na_comptar and divergencia_val < 0:
+                    incluir = True
+            elif tipo_filtro == "SOBRAS":
+                if tem_na_comptar and divergencia_val > 0:
+                    incluir = True
+
+            if incluir:
+                itens_filtrados_temp.append((
+                    cod,
+                    desc,
+                    est,
+                    tem_na_comptar,
+                    soma_comptar_val,
+                    divergencia_val,
+                    locs_prod,
+                ))
+
+    itens_filtrados_temp.sort(key=lambda x: str(x[1]).strip().upper())
+    locais_com_contagem = [len(l[6]) for l in itens_filtrados_temp if len(l[6]) > 0]
+    max_locais_encontrados = max(locais_com_contagem) if locais_com_contagem else 1
+
     buffer = io.BytesIO()
+
     doc = SimpleDocTemplate(
         buffer,
         pagesize=landscape(letter),
@@ -862,6 +1038,7 @@ def gerar_pdf_conferencia_kmb(
         topMargin=18,
         bottomMargin=28,
     )
+
     styles = getSampleStyleSheet()
     estilo_titulo = ParagraphStyle(
         "TituloPDF",
@@ -870,27 +1047,32 @@ def gerar_pdf_conferencia_kmb(
         fontSize=9,
         textColor=colors.HexColor("#1F4E78"),
     )
+    muitas_cols = max_locais_encontrados >= 8
+    font_size_cel = 4.6 if muitas_cols else 5.5
+    leading_cel = 5.4 if muitas_cols else 6.5
+
     estilo_th = ParagraphStyle(
         "TH_Auto",
         fontName="Helvetica-Bold",
-        fontSize=5.0,
-        leading=6.0,
+        fontSize=4.6 if muitas_cols else 5.0,
+        leading=5.5 if muitas_cols else 6.0,
         textColor=colors.white,
         alignment=1,
     )
+
     estilo_td_codigo = ParagraphStyle(
         "TD_Codigo",
         fontName="Helvetica-Bold",
-        fontSize=5.5,
-        leading=6.5,
+        fontSize=font_size_cel,
+        leading=leading_cel,
         textColor=colors.HexColor("#111827"),
         alignment=1,
     )
     estilo_td_esq = ParagraphStyle(
         "TD_Esq",
         fontName="Helvetica",
-        fontSize=5.5,
-        leading=6.5,
+        fontSize=font_size_cel,
+        leading=leading_cel,
         textColor=colors.HexColor("#111827"),
         alignment=0,
         leftIndent=0,
@@ -900,20 +1082,23 @@ def gerar_pdf_conferencia_kmb(
     estilo_td_negrito_centro = ParagraphStyle(
         "TD_Negrito_Centro",
         fontName="Helvetica-Bold",
-        fontSize=6.0,
-        leading=7.0,
+        fontSize=font_size_cel if muitas_cols else 6.0,
+        leading=leading_cel if muitas_cols else 7.0,
         textColor=colors.HexColor("#111827"),
         alignment=1,
     )
-    story = [
+
+    story = []
+    story.append(
         Paragraph(
             f"<b>GRUPO KMB // RELATÓRIO DE CONFERÊNCIA ({tipo_filtro})</b> — LOJA:"
             f" {numero_loja_input} | DATA:"
             f" {pd.Timestamp.now().strftime('%d/%m/%Y')}",
             estilo_titulo,
-        ),
-        Spacer(1, 3),
-    ]
+        )
+    )
+    story.append(Spacer(1, 3))
+
     headers_pdf = ["Código", "Descrição", "EST.", "COMP.", "DIVERG."]
     for i in range(1, max_locais_encontrados + 1):
         headers_pdf.append(f"C.{int(i)}" if i == 1 else str(int(i)))
@@ -927,6 +1112,7 @@ def gerar_pdf_conferencia_kmb(
         )
         for h in headers_pdf
     ]]
+
     max_chars_por_coluna = [0] * (max_locais_encontrados * 2)
 
     for (
@@ -940,8 +1126,10 @@ def gerar_pdf_conferencia_kmb(
     ) in itens_filtrados_temp:
         cel_comptar = soma_comptar_val if tem_na_comptar else 0
         cel_divergencia = divergencia_val if tem_na_comptar else (0 - est)
+
         cod_formatado = str(cod).strip().replace(" ", "&nbsp;")
         desc_limpa = str(desc).strip().replace(" ", "&nbsp;")
+
         linha_celulas = [
             Paragraph(f"<nobr>{cod_formatado}</nobr>", estilo_td_codigo),
             Paragraph(f"<nobr>{desc_limpa}</nobr>", estilo_td_esq),
@@ -949,9 +1137,10 @@ def gerar_pdf_conferencia_kmb(
             Paragraph(f"<nobr>{cel_comptar}</nobr>", estilo_td_negrito_centro),
             Paragraph(f"<nobr>{cel_divergencia}</nobr>", estilo_td_negrito_centro),
         ]
+
+        contagens_vals = []
+        locais_vals = []
         if tem_na_comptar:
-            contagens_vals = []
-            locais_vals = []
             for i in range(max_locais_encontrados):
                 if i < len(locs_prod):
                     val_qtd_str = str(int(float(locs_prod[i][1])))
@@ -961,6 +1150,7 @@ def gerar_pdf_conferencia_kmb(
                     max_chars_por_coluna[i] = max(
                         max_chars_por_coluna[i], len(val_qtd_str)
                     )
+
                     nome_loc_original = str(limpar_nome_local(locs_prod[i][0]))
                     nome_loc_seguro = nome_loc_original.replace(" ", "&nbsp;")
                     locais_vals.append(
@@ -978,41 +1168,58 @@ def gerar_pdf_conferencia_kmb(
         else:
             if tipo_filtro == "ZERADOS":
                 contagens_vals = [
-                    Paragraph("<nobr>0&nbsp;-&nbsp;Comptar</nobr>", estilo_td_negrito_centro)
+                    Paragraph(
+                        "<nobr>0&nbsp;-&nbsp;Comptar</nobr>", estilo_td_negrito_centro
+                    )
+                ] + [Paragraph("", estilo_td_negrito_centro)] * (
+                    max_locais_encontrados - 1
+                )
+                locais_vals = [
+                    Paragraph("<nobr>Sem&nbsp;local</nobr>", estilo_td_negrito_centro)
                 ] + [Paragraph("", estilo_td_negrito_centro)] * (
                     max_locais_encontrados - 1
                 )
                 max_chars_por_coluna[0] = max(max_chars_por_coluna[0], 12)
+                max_chars_por_coluna[max_locais_encontrados] = max(
+                    max_chars_por_coluna[max_locais_encontrados], 9
+                )
             else:
                 contagens_vals = [
                     Paragraph("<nobr>0</nobr>", estilo_td_negrito_centro)
                 ] + [Paragraph("", estilo_td_negrito_centro)] * (
                     max_locais_encontrados - 1
                 )
+                locais_vals = [
+                    Paragraph("<nobr>Sem&nbsp;local</nobr>", estilo_td_negrito_centro)
+                ] + [Paragraph("", estilo_td_negrito_centro)] * (
+                    max_locais_encontrados - 1
+                )
                 max_chars_por_coluna[0] = max(max_chars_por_coluna[0], 1)
-            locais_vals = [
-                Paragraph("<nobr>Sem&nbsp;local</nobr>", estilo_td_negrito_centro)
-            ] + [Paragraph("", estilo_td_negrito_centro)] * (
-                max_locais_encontrados - 1
-            )
-            max_chars_por_coluna[max_locais_encontrados] = max(
-                max_chars_por_coluna[max_locais_encontrados], 9
-            )
+                max_chars_por_coluna[max_locais_encontrados] = max(
+                    max_chars_por_coluna[max_locais_encontrados], 9
+                )
+
         linha_celulas.extend(contagens_vals)
         linha_celulas.extend(locais_vals)
         dados_tabela.append(linha_celulas)
 
     largura_util = 792 - 28
-    largura_codigo = 45
+
+    largura_codigo = 34 if muitas_cols else 42
     max_len_desc = (
         max([len(str(item[1]).strip()) for item in itens_filtrados_temp])
         if itens_filtrados_temp
         else 20
     )
-    largura_desc = max(110.0, min(float(max_len_desc * 4.2), 250.0))
-    largura_est = 28
-    largura_comp = 28
-    largura_div = 30
+    if muitas_cols:
+        largura_desc = max(110.0, min(float(max_len_desc * 2.8), 165.0))
+    else:
+        largura_desc = max(110.0, min(float(max_len_desc * 3.8), 230.0))
+
+    largura_est = 22 if muitas_cols else 26
+    largura_comp = 22 if muitas_cols else 26
+    largura_div = 26 if muitas_cols else 28
+
     largura_fixa_inicial = (
         largura_codigo + largura_desc + largura_est + largura_comp + largura_div
     )
@@ -1023,9 +1230,11 @@ def gerar_pdf_conferencia_kmb(
         header_text = (
             headers_pdf[5 + idx_col] if (5 + idx_col) < len(headers_pdf) else ""
         )
-        pesos_colunas.append(max(max_c, len(header_text), 3))
-    soma_pesos = sum(pesos_colunas) if sum(pesos_colunas) > 0 else 1
+        peso = max(max_c, len(header_text), 2)
+        pesos_colunas.append(peso)
 
+    soma_pesos = sum(pesos_colunas) if sum(pesos_colunas) > 0 else 1
+    piso_col = 13.0 if muitas_cols else 16.0
     col_widths = [
         largura_codigo,
         largura_desc,
@@ -1033,14 +1242,23 @@ def gerar_pdf_conferencia_kmb(
         largura_comp,
         largura_div,
     ]
+
     for peso in pesos_colunas:
-        l_calc = (peso / soma_pesos) * largura_restante_total
-        col_widths.append(max(l_calc, 18.0))
+        L_calc = (peso / soma_pesos) * largura_restante_total
+        col_widths.append(max(L_calc, piso_col))
+
+    total_w = sum(col_widths)
+    if total_w > largura_util:
+        fator = largura_util / total_w
+        col_widths = [w * fator for w in col_widths]
 
     tabela_pdf = Table(dados_tabela, colWidths=col_widths, repeatRows=1)
+
     idx_col_divergencia = 4
     idx_col_c1 = 5
     idx_col_loc1 = 5 + max_locais_encontrados
+
+    pad_h = 1.2 if muitas_cols else 1.8
     tabela_pdf.setStyle(
         TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F4E78")),
@@ -1066,9 +1284,12 @@ def gerar_pdf_conferencia_kmb(
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 1.0),
             ("TOPPADDING", (0, 0), (-1, -1), 1.0),
+            ("LEFTPADDING", (0, 0), (-1, -1), pad_h),
+            ("RIGHTPADDING", (0, 0), (-1, -1), pad_h),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#000000")),
         ])
     )
+
     story.append(tabela_pdf)
     doc.build(story, canvasmaker=NumberedCanvas)
     buffer.seek(0)
@@ -2768,7 +2989,6 @@ def _obter_arquivos_conferencia_cacheados(
             excel_bytes[filtro] = gerar_planilha_filtrada_kmb(
                 df_loc_temp, df_est_temp, numero_loja_ui, filtro
             ).getvalue()
-        for filtro in ["ZERADOS", "FALTAS", "SOBRAS", "SEM_SALDO"]:
             pdf_bytes[filtro] = gerar_pdf_conferencia_kmb(
                 df_loc_temp, df_est_temp, numero_loja_ui, filtro
             ).getvalue()
@@ -2779,12 +2999,12 @@ def _obter_arquivos_conferencia_cacheados(
 
 
 def _renderizar_modo_conferencia():
-    st.markdown("### 📋 MODO PLANILHA DE CONFERÊNCIA // GERAÇÃO AUTOMATIZADA")
+    st.markdown("### 📋 GERAÇÃO AUTOMATIZADA DE LISTAS DE CONFERÊNCIA")
     st.markdown(
         "Insira o número da loja e carregue os arquivos abaixo para gerar as"
-        " listas com todas as colunas preservadas em linha única (ordem"
-        " alfabética pela descrição):"
+        " listas, aguarde alguns segundos ,que vai ser geradas automaticamente, na parte inferior:"
     )
+
     numero_loja_texto = st.text_input(
         "Número da Loja (ex: 13016 ou 17315)",
         value="",
@@ -2792,22 +3012,23 @@ def _renderizar_modo_conferencia():
         max_chars=5,
         key="numero_loja_texto_conferencia",
     )
+
     numero_loja_limpo = numero_loja_texto.strip()
     loja_valida = numero_loja_limpo.isdigit() and int(numero_loja_limpo) >= 1
+
     if not loja_valida:
         if numero_loja_limpo != "":
             st.warning(
-                "⚠️ Digite um número de loja válido (apenas números, maior que"
-                " zero)."
+                "⚠️ Digite um número de loja válido (apenas números, maior que zero)."
             )
         else:
             st.info(
-                "ℹ️ Informe o número da loja acima para liberar o envio dos"
-                " arquivos."
+                "ℹ️ Informe o número da loja acima para liberar o envio dos arquivos."
             )
         return
 
     numero_loja_ui = int(numero_loja_limpo)
+
     col_up1, col_up2 = st.columns(2)
     with col_up1:
         arq_loc = st.file_uploader(
@@ -2827,13 +3048,14 @@ def _renderizar_modo_conferencia():
 
     bytes_loc = arq_loc.getvalue()
     bytes_est = arq_est.getvalue()
-    df_loc_temp, msg_loc = processar_arquivo_upload(bytes_loc, arq_loc.name)
-    df_est_temp, msg_est = processar_arquivo_upload(bytes_est, arq_est.name)
+    df_loc_temp, msg1 = processar_arquivo_upload(bytes_loc, arq_loc.name)
+    df_est_temp, msg2 = processar_arquivo_upload(bytes_est, arq_est.name)
+
     if df_loc_temp is None or df_est_temp is None:
         if df_loc_temp is None:
-            st.error(f"❌ Arquivo de Localização: {msg_loc}")
+            st.error(f"❌ Arquivo de Localização: {msg1}")
         if df_est_temp is None:
-            st.error(f"❌ Arquivo de Saldo de Estoque: {msg_est}")
+            st.error(f"❌ Arquivo de Saldo de Estoque: {msg2}")
         return
 
     assinatura_contexto = (
@@ -2846,12 +3068,15 @@ def _renderizar_modo_conferencia():
     )
 
     st.success("✅ Arquivos carregados e validados com sucesso!")
+
     st.markdown("---")
     st.markdown("### 👁️ Pré-visualização na Tela")
+
     buf_preview = io.BytesIO(excel_cache["TODOS"])
     df_preview_exibir = pd.read_excel(
         buf_preview, sheet_name=0, skiprows=3, dtype=str
     ).fillna("")
+
     cols_vistas = {}
     novas_colunas = []
     for c in df_preview_exibir.columns:
@@ -2865,14 +3090,15 @@ def _renderizar_modo_conferencia():
             cols_vistas[c_str] = 0
             novas_colunas.append(c_str)
     df_preview_exibir.columns = novas_colunas
+
     for col in df_preview_exibir.columns:
         if "Descrição" not in col:
             df_preview_exibir[col] = df_preview_exibir[col].apply(
-                lambda x: (
-                    x[:-2] if isinstance(x, str) and x.endswith(".0") else x
-                )
+                lambda x: x[:-2] if isinstance(x, str) and x.endswith(".0") else x
             )
+
     st.dataframe(df_preview_exibir, use_container_width=True, height=420)
+
     st.download_button(
         label="📥 Baixar Pré-visualização em Excel (.xlsx)",
         data=excel_cache["TODOS"],
@@ -2882,8 +3108,9 @@ def _renderizar_modo_conferencia():
     )
 
     st.markdown("---")
-    st.markdown("### 📥 1. Listas de Conferência em Excel (Ordem Alfabética)")
+    st.markdown("### 📥 1. Listas de Conferência em Excel")
     c_imp1, c_imp2, c_imp3, c_imp4 = st.columns(4)
+
     with c_imp1:
         st.download_button(
             "📥 Baixar Excel (Zerados)",
@@ -2919,11 +3146,9 @@ def _renderizar_modo_conferencia():
 
     data_atual_str = pd.Timestamp.now().strftime("%d.%m.%Y")
     st.markdown("---")
-    st.markdown(
-        "### 📄 2. Listas de Conferência em PDF (Títulos Otimizados sem"
-        " Quebras + Brasão)"
-    )
+    st.markdown("### 📄 2. Listas de Conferência em PDF")
     c_pdf1, c_pdf2, c_pdf3, c_pdf4 = st.columns(4)
+
     with c_pdf1:
         st.download_button(
             "📑 Baixar PDF (Zerados)",
